@@ -94,6 +94,7 @@ deploy/
   components/console-ingress/ host-less Ingress to the console
   overlays/k3s/               base + both components, namespace "temupuffer" (what k3s.sh builds on)
   overlays/agathla/           my homelab: external SILO, Forgejo images, two hostnames
+  overlays/aks/               AKS in my Azure platform: Bicep for blob storage + workload identity, see its README
   .generated/                 written by k3s.sh (gitignored)
 ```
 

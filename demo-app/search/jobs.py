@@ -58,7 +58,7 @@ def commands(kind: str, ns: str, namespace: str, docs: int, skip: int = 0, backe
         return [
             {"label": "Same as", "code": f"make search-load DOCS={docs} SKIP={skip}" + (f" BACKEND={backend}" if backend != "temupuffer" else "")},
             {"label": "Creates", "code": f"kubectl -n {ns} apply -f demo-app/search/jobs/load.yaml"},
-            {"label": "The pod runs", "code": f"python -m search.ingest load --docs {docs} --skip {skip} --backend {backend} --batch 2000 --concurrency 4 --wait-index 3600"},
+            {"label": "The pod runs", "code": f"python -m search.ingest load --docs {docs} --skip {skip} --backend {backend} --batch 2000 --concurrency $LOAD_CONCURRENCY --wait-index 3600"},
             {"label": "Per batch", "code": f'POST /v2/namespaces/{namespace}  {{"upsert_rows": [2,000 rows]}}   # 429 → back off, retry'},
             {"label": "At the end", "code": f"GET /v1/namespaces/{namespace}/metadata   # until index.status = up-to-date"},
         ]

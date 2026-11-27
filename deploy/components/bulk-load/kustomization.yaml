@@ -1,0 +1,19 @@
+# Bulk-load profile: index as fast as the node allows instead of slowly enough to watch.
+# base = demo (one indexer, 3,000 rows per pass, 1 s pause, 429 at 20k unindexed rows), right for
+# the walkthrough and for a homelab whose CPU is shared. Add this component where temupuffer has the
+# node to itself (deploy/overlays/aks). Measured on AKS 2026-11-27 (1 × E4as_v4, 4 vCPU): the load
+# of 500k arXiv papers went from ~300 to ~800 rows/s.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+patches:
+  - target: {kind: ConfigMap, name: temupuffer-config}
+    patch: |-
+      - {op: replace, path: /data/INDEXER_MAX_ROWS_PER_PASS, value: "25000"}
+      - {op: replace, path: /data/INDEXER_PASS_DELAY_S, value: "0"}
+      - {op: replace, path: /data/BACKPRESSURE_MAX_UNINDEXED_ROWS, value: "100000"}
+      - {op: replace, path: /data/BACKPRESSURE_MAX_UNINDEXED_BYTES, value: "536870912"}
+  # One indexer is one Python process (about one core) working on one namespace at a time, so two
+  # index both shards at once. Leases in queue.json keep them off each other's namespace.
+  - target: {kind: Deployment, name: temupuffer-indexer}
+    patch: |-
+      - {op: replace, path: /spec/replicas, value: 2}

@@ -21,7 +21,7 @@ images:
   # Pinned by digest (multi-arch manifest lists). After `make search-images`, update from its output.
   - name: temupuffer-search
     newName: git.agathla.com/papi/temupuffer-search
-    digest: sha256:5fd0b1884598b5885ef695ea100127af9d27df58a579b1c045d46a964322e70a   # 0.2.5 (sharded namespaces)
+    digest: sha256:9d863e62d4da9cd043358383e191ba4401e21ac092579e8a89bbecc7c8ea958d   # 0.2.6 (az:// embeddings)
   - name: temupuffer-search-ui
     newName: git.agathla.com/papi/temupuffer-search-ui
     digest: sha256:d8ca01cddba3a911173cdaa9075f3b192b6c3025e7d4b62cb889841663fa8ec8   # 0.2.12 (Reef, near-black dark, name 'temupuffer-search')

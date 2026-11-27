@@ -17,3 +17,5 @@ data:
   # "1" = the Scale page can start/stop the embed and load Jobs and reset the namespace.
   # Off by default: anyone who can open the UI could use them. The homelab overlay turns it on.
   ADMIN_ACTIONS: "0"
+  # Batches in flight for the load Job (jobs/load.yaml reads it as $(LOAD_CONCURRENCY)).
+  LOAD_CONCURRENCY: "2"

@@ -46,9 +46,8 @@ So this is my version of the ideas, not how turbopuffer is actually built.
 [docs/compat.md](docs/compat.md) lists which parts of the API match.
 
 I run it on my [ansible-k3s-homelab](https://github.com/mipapi1/ansible-k3s-homelab), which turned
-into a challenge of its own: my mini PCs can't handle any more workloads (lol). The next step is to
-move it to Azure with my [azure-infrastructure](https://github.com/mipapi1/azure-infrastructure)
-project.
+into a challenge of its own: my mini PCs can't handle any more workloads (lol). So it also runs
+on a single AKS node in Azure, where it holds all 1M papers ([below](#how-it-runs-on-aks)).
 
 You don't need a homelab to try it, though. You can run the whole thing on your own machine with
 Docker, using one command: `./deploy/local.sh up`. Follow the [Quick start](#quick-start) below,
@@ -91,6 +90,37 @@ Every pod, which namespace it's in, and where the data lives. Blue is the only p
 stored for good: any pod can be deleted without losing a write.
 
 ![temupuffer infrastructure map](docs/img/infrastructure-map.svg)
+
+## How it runs on AKS
+
+One AKS node with Azure Blob Storage, built from [Azure Verified Modules](https://aka.ms/avm). Same
+images, same code; only the storage and the sizing change.
+
+```
+rg-temupuffer
+  aks-temupuffer   1 × Standard_E4as_v4 (4 vCPU / 32 GB)
+    temupuffer          query-0 (arxiv-a), query-1 (arxiv-b), 2 indexers, console
+    temupuffer-search   api, embedder, ui
+  crtemupuffer…    ACR: the four images
+  sttemupuffer…    Blob: the WAL, segments and embeddings. Pods sign in with workload identity, no keys
+```
+
+What I measured on it (27 Nov 2026):
+
+| | Homelab (SILO) | AKS (Blob) |
+|---|---|---|
+| Papers searchable | 500k (1M ran out of memory at 5 GiB per pod) | **1,014,000** |
+| Memory per query pod | ~2.5 GiB at 250k rows | ~4.2 GiB at ~507k rows |
+| Cold start, one 500k shard | 21 s | 8.2 s |
+| Load 500k papers | 43 min | 22 min (~800 rows/s once unthrottled) |
+
+The two run with different settings. The homelab keeps the demo ones (one indexer, small passes, 429s
+early, so you can watch it work and it doesn't starve my other apps). AKS adds the
+`deploy/components/bulk-load` profile (two indexers, no throttles), because temupuffer has the node
+to itself.
+
+To deploy it yourself: [deploy/overlays/aks/README.md](deploy/overlays/aks/README.md) (Bicep, then
+images, then two `kubectl apply`s). Stop the node when you're done: `az aks stop -g rg-temupuffer -n aks-temupuffer`.
 
 ## Quick start
 
@@ -158,7 +188,7 @@ db/
   tests/           pytest suite
 deploy/
   local.sh  k3s.sh      one-command installs                     → deploy/README.md
-  base/ components/ overlays/   Kustomize (overlays/k3s generic, overlays/agathla is my homelab)
+  base/ components/ overlays/   Kustomize (overlays/k3s generic, overlays/agathla my homelab, overlays/aks Azure)
   docker-compose.yml
 scripts/
   load.py          write N docs, handle 429s, watch the backlog drain

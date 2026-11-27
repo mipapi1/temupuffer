@@ -133,11 +133,28 @@ class ChunkStore:
                 self.fs.create_dir(bucket)  # creates the bucket if it's missing
             except OSError:
                 pass
+        elif uri.startswith("az://"):
+            # az://<container>/<prefix>. Account from AZURE_STORAGE_ACCOUNT_NAME (or the host of
+            # AZURE_STORAGE_ACCOUNT_URL); AZURE_STORAGE_ACCOUNT_KEY if set, else DefaultAzureCredential
+            # (workload identity on AKS). The filesystem root is the account, so paths start with
+            # the container.
+            account = os.environ.get("AZURE_STORAGE_ACCOUNT_NAME") or \
+                urllib.parse.urlparse(os.environ.get("AZURE_STORAGE_ACCOUNT_URL", "")).netloc.split(".")[0]
+            if not account:
+                raise ValueError("az:// needs AZURE_STORAGE_ACCOUNT_NAME or AZURE_STORAGE_ACCOUNT_URL")
+            self.fs = pafs.AzureFileSystem(account, account_key=os.environ.get("AZURE_STORAGE_ACCOUNT_KEY") or None)
+            self.root = uri[len("az://"):].rstrip("/")
+            try:
+                self.fs.create_dir(self.root.split("/")[0])  # creates the container if it's missing
+            except OSError:
+                pass
         else:
             self.fs = pafs.LocalFileSystem()
             self.root = os.path.abspath(uri)
             os.makedirs(self.root, exist_ok=True)
         self.uri = uri
+        # Blob uploads are atomic and a flat-namespace account has no rename, so write in place there.
+        self._rename_writes = not uri.startswith("az://")
 
     def _path(self, name: str) -> str:
         return f"{self.root}/{name}"
@@ -154,6 +171,10 @@ class ChunkStore:
     def write(self, name: str, table: pa.Table) -> None:
         buf = io.BytesIO()
         pq.write_table(table, buf, compression="zstd")
+        if not self._rename_writes:
+            with self.fs.open_output_stream(self._path(name)) as f:
+                f.write(buf.getvalue())
+            return
         tmp = self._path(name + ".tmp")
         with self.fs.open_output_stream(tmp) as f:
             f.write(buf.getvalue())

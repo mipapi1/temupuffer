@@ -31,12 +31,12 @@ spec:
         - name: load
           image: temupuffer-search
           command: ["python", "-m", "search.ingest", "load", "--docs", "__DOCS__", "--backend", "__BACKEND__",
-                    "--skip", "__SKIP__", "--batch", "2000", "--concurrency", "2", "--wait-index", "3600"]
+                    "--skip", "__SKIP__", "--batch", "2000", "--concurrency", "$(LOAD_CONCURRENCY)", "--wait-index", "3600"]
           envFrom:
             - configMapRef: {name: search-config}
             - secretRef: {name: search-secrets}
-          # ~1 GB resident at concurrency 4 (2026-11-16). Throughput is capped by the
-          # indexer's 429 back-pressure, so 2 in flight loads as fast at half the memory.
+          # LOAD_CONCURRENCY from search-config: 2 in the homelab (one indexer, 429s cap it anyway),
+          # 4 on AKS (two indexers). ~1 GB resident at concurrency 4 (2026-11-16).
           resources:
             requests: {cpu: 500m, memory: 1Gi}
             limits: {memory: 1536Mi}
