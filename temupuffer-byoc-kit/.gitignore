@@ -1,0 +1,5 @@
+# Real values stay local: the repository is mirrored publicly.
+bootstrap.bicepparam
+values.secret.yaml
+*.outputs.json
+cosign.key

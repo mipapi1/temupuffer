@@ -1,0 +1,36 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: temupuffer-config
+data:
+  STORE: azure
+  AZURE_STORAGE_ACCOUNT_URL: {{ required "storage.accountUrl is required" .Values.storage.accountUrl | quote }}
+  AZURE_STORAGE_CONTAINER: {{ .Values.storage.container | quote }}
+  # The data identity's role is scoped to the container, so it can't create one (the bootstrap did).
+  CREATE_BUCKET: "false"
+  PEER_DNS: temupuffer-query-peers
+  INDEXER_DNS: temupuffer-indexer
+  {{- range $k, $v := .Values.config }}
+  {{ $k }}: {{ $v | quote }}
+  {{- end }}
+---
+# Only the key's hash and the pod-to-pod token: nothing here can be used as an API key.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: temupuffer-api
+type: Opaque
+stringData:
+  # ORG_ID mirrors turbopuffer's kit for learning purposes; temupuffer (one tenant) doesn't read it.
+  ORG_ID: {{ .Values.secrets.orgId | quote }}
+  API_KEY_SHA256: {{ required "secrets.apiKeySha256 is required (values.secret.yaml)" .Values.secrets.apiKeySha256 | quote }}
+  INTRA_CLUSTER_TOKEN: {{ required "secrets.intraClusterToken is required (values.secret.yaml)" .Values.secrets.intraClusterToken | quote }}
+---
+# The data identity trusts exactly this account (federated credential subject
+# system:serviceaccount:temupuffer:temupuffer). Pods that use it get a Blob Storage token, no keys.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: temupuffer
+  annotations:
+    azure.workload.identity/client-id: {{ required "workloadIdentity.clientId is required" .Values.workloadIdentity.clientId | quote }}

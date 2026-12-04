@@ -1,0 +1,52 @@
+# The console (web UI + /api/ proxy). It has no identity: it never touches Blob Storage.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: temupuffer-console
+  labels: {app.kubernetes.io/name: temupuffer-console}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app.kubernetes.io/name: temupuffer-console}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: temupuffer-console}
+    spec:
+      automountServiceAccountToken: false
+      {{- include "temupuffer.placement" . | nindent 6 }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 101
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: console
+          image: {{ include "temupuffer.image" (dict "root" . "image" .Values.images.console) }}
+          ports:
+            - {name: http, containerPort: 8080}
+          env:
+            # Namespace affinity: one entry per query pod, joined with '+'.
+            - name: QUERY_RING
+              value: {{ range $i, $_ := until (int .Values.query.replicas) }}{{ if $i }}+{{ end }}temupuffer-query-{{ $i }}.temupuffer-query-peers:8080{{ end }}
+          readinessProbe:
+            httpGet: {path: /healthz, port: http}
+            periodSeconds: 5
+          resources:
+            requests: {cpu: 20m, memory: 32Mi}
+            limits: {memory: 128Mi}
+          # nginx writes its config at startup, so its root filesystem stays writable.
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: ["ALL"]}
+---
+# The way in: a public load balancer that only lets console.sourceRanges through.
+# Plain HTTP, fine for a lab; turbopuffer terminates TLS at its ingress.
+apiVersion: v1
+kind: Service
+metadata:
+  name: temupuffer-console
+spec:
+  type: LoadBalancer
+  loadBalancerSourceRanges: {{ required "console.sourceRanges is required (your IP/32)" .Values.console.sourceRanges | toJson }}
+  selector: {app.kubernetes.io/name: temupuffer-console}
+  ports:
+    - {name: http, port: 80, targetPort: http}

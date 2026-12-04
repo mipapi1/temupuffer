@@ -1,0 +1,84 @@
+# byoc-helm-upgrader: all of the upgrader identity's rights inside the cluster, as turbopuffer
+# describes them. (Its Azure roles only fetch a kubeconfig and pull the chart.)
+#
+#   read everything, Secrets included        yes   Helm keeps each release in a Secret. Here the
+#                                                  Secrets hold the API key's hash and the
+#                                                  intra-cluster token, never the API key.
+#   write the kinds the chart ships          yes   in temupuffer
+#   pods/exec, pods/portforward              no    potential for data exposure
+#   validating admission configuration       no    can't lift the image provenance policy (read only)
+#   escalate, bind, impersonate              no    the chart ships no RBAC objects
+#
+# Reads are listed by name, not "*": a wildcard would also match nodes/proxy (the kubelet's API,
+# which can exec into pods).
+# __UPGRADER_PRINCIPAL_ID__ is the upgrader identity's object ID (byoc-provision.sh fills it in).
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: byoc-helm-upgrader
+rules:
+  - apiGroups: [""]
+    resources: [pods, pods/log, services, endpoints, configmaps, secrets, events, nodes, namespaces,
+                persistentvolumeclaims, persistentvolumes, serviceaccounts, resourcequotas, limitranges]
+    verbs: [get, list, watch]
+  - apiGroups: [apps]
+    resources: [deployments, statefulsets, daemonsets, replicasets, controllerrevisions]
+    verbs: [get, list, watch]
+  - apiGroups: [autoscaling]
+    resources: [horizontalpodautoscalers]
+    verbs: [get, list, watch]
+  - apiGroups: [batch]
+    resources: [jobs, cronjobs]
+    verbs: [get, list, watch]
+  - apiGroups: [policy]
+    resources: [poddisruptionbudgets]
+    verbs: [get, list, watch]
+  - apiGroups: [networking.k8s.io]
+    resources: [networkpolicies, ingresses]
+    verbs: [get, list, watch]
+  - apiGroups: [discovery.k8s.io]
+    resources: [endpointslices]
+    verbs: [get, list, watch]
+  - apiGroups: [storage.k8s.io]
+    resources: [storageclasses]
+    verbs: [get, list, watch]
+  - apiGroups: [rbac.authorization.k8s.io]
+    resources: [roles, rolebindings, clusterroles, clusterrolebindings]
+    verbs: [get, list, watch]
+  - apiGroups: [admissionregistration.k8s.io]
+    resources: [validatingadmissionpolicies, validatingadmissionpolicybindings]
+    verbs: [get, list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: byoc-helm-upgrader
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: byoc-helm-upgrader}
+subjects:
+  - {apiGroup: rbac.authorization.k8s.io, kind: User, name: __UPGRADER_PRINCIPAL_ID__}
+---
+# Write: exactly the kinds chart/temupuffer ships, in temupuffer only.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: byoc-helm-upgrader
+  namespace: temupuffer
+rules:
+  - apiGroups: [""]
+    resources: [configmaps, secrets, services, serviceaccounts]
+    verbs: [create, update, patch, delete]
+  - apiGroups: [apps]
+    resources: [deployments, statefulsets]
+    verbs: [create, update, patch, delete]
+  - apiGroups: [policy]
+    resources: [poddisruptionbudgets]
+    verbs: [create, update, patch, delete]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: byoc-helm-upgrader
+  namespace: temupuffer
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: byoc-helm-upgrader}
+subjects:
+  - {apiGroup: rbac.authorization.k8s.io, kind: User, name: __UPGRADER_PRINCIPAL_ID__}

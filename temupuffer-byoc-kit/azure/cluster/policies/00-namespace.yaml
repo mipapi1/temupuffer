@@ -1,0 +1,9 @@
+# The namespace the data plane runs in. Pod Security "restricted": no root, no privilege
+# escalation, no host access, for every pod in it.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: temupuffer
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/warn: restricted

@@ -1,0 +1,60 @@
+# Defaults for the AKS kit. byoc-provision.sh sets the per-cluster values with --set, and
+# values.secret.yaml (scripts/generate-secrets.py) supplies `secrets`.
+
+images:
+  registry: ""                       # <registry>.azurecr.io, set at install
+  # Pinned by digest (scripts/publish.sh writes these). The admission policy rejects anything else.
+  db:
+    repository: temupuffer-db
+    digest: "sha256:9ecee914173fac19e60bd5259d072077da30e55d8fc2433a042b703c4ef42d09"
+  console:
+    repository: temupuffer-console
+    digest: "sha256:efe58284d491e25fcc5935d41b2a21247f7d52d05d1d620d980bce082975f4d1"
+
+storage:
+  accountUrl: ""                     # https://<account>.blob.core.windows.net, set at install
+  container: temupuffer
+
+workloadIdentity:
+  clientId: ""                       # id-temupuffer-data's client ID, set at install
+
+# All pods go to the workload pool: it's tainted, so nothing else lands there.
+nodePool:
+  label: {pool: workload}
+  taint: {key: workload, value: temupuffer}
+
+query:
+  replicas: 1                        # one 2-vCPU, 16 GiB node
+  cpu: 250m
+  memory: 5Gi
+  memoryLimit: 10Gi
+  cacheMemoryBytes: "4294967296"     # 4 GiB of parsed segments in memory
+  cacheDiskBytes: "4294967296"       # 4 GiB on the node's disk (turbopuffer: local NVMe)
+  cacheDiskLimit: 5Gi
+
+indexer:
+  replicas: 1
+  cpu: 250m
+  memory: 1Gi
+  memoryLimit: 2Gi
+
+console:
+  # The load balancer only lets these in, for example ["203.0.113.7/32"].
+  sourceRanges: []
+
+# Shared tunables (db/temupuffer/config.py documents each one's turbopuffer value).
+config:
+  WAL_MIN_GAP_S: "1"
+  BACKPRESSURE_MAX_UNINDEXED_ROWS: "100000"
+  BACKPRESSURE_MAX_UNINDEXED_BYTES: "536870912"
+  EVENTUAL_MAX_STALENESS_S: "60"
+  EVENTUAL_MAX_UNINDEXED_BYTES: "134217728"
+  INDEXER_MAX_ROWS_PER_PASS: "25000"
+  INDEXER_PASS_DELAY_S: "0"
+  INDEXER_MAX_SEGMENT_ROWS: "25000"
+
+# From values.secret.yaml.
+secrets:
+  orgId: ""            # parity with turbopuffer's kit only: no temupuffer code reads it
+  apiKeySha256: ""
+  intraClusterToken: ""

@@ -1,0 +1,73 @@
+# The indexer: folds WAL entries into segments, like turbopuffer's separate index nodes.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: temupuffer-indexer
+  labels: {app.kubernetes.io/name: temupuffer-indexer}
+spec:
+  replicas: {{ .Values.indexer.replicas }}
+  selector:
+    matchLabels: {app.kubernetes.io/name: temupuffer-indexer}
+  template:
+    metadata:
+      annotations:
+        # A hash of the ConfigMap and Secret (config.yaml): when either changes, e.g. a new API key
+        # hash, the pod template changes too, so helm upgrade restarts the pods. They read both
+        # as environment variables, only at start.
+        checksum/config: {{ include (print $.Template.BasePath "/config.yaml") . | sha256sum }}
+      labels:
+        app.kubernetes.io/name: temupuffer-indexer
+        azure.workload.identity/use: "true"
+    spec:
+      serviceAccountName: temupuffer
+      {{- include "temupuffer.placement" . | nindent 6 }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        fsGroup: 10001
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: indexer
+          image: {{ include "temupuffer.image" (dict "root" . "image" .Values.images.db) }}
+          command: ["python", "-m", "indexer.main"]
+          ports:
+            - {name: http, containerPort: 8081}
+          envFrom:
+            - configMapRef: {name: temupuffer-config}
+            - secretRef: {name: temupuffer-api}
+          env:
+            - name: NODE_ID
+              valueFrom: {fieldRef: {fieldPath: metadata.name}}
+            - {name: CACHE_DIR, value: /cache}
+          readinessProbe:
+            httpGet: {path: /readyz, port: http}
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: {path: /healthz, port: http}
+            periodSeconds: 10
+          startupProbe:
+            httpGet: {path: /healthz, port: http}
+            periodSeconds: 2
+            failureThreshold: 100
+          resources:
+            requests: {cpu: {{ .Values.indexer.cpu }}, memory: {{ .Values.indexer.memory }}}
+            limits: {memory: {{ .Values.indexer.memoryLimit }}}
+          {{- include "temupuffer.containerSecurity" . | nindent 10 }}
+          volumeMounts:
+            - {name: cache, mountPath: /cache}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - name: cache
+          emptyDir: {sizeLimit: 2Gi}
+        - name: tmp
+          emptyDir: {sizeLimit: 64Mi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: temupuffer-indexer
+spec:
+  clusterIP: None
+  selector: {app.kubernetes.io/name: temupuffer-indexer}
+  ports:
+    - {name: http, port: 8081, targetPort: http}

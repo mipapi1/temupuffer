@@ -1,0 +1,103 @@
+# Query nodes: serve reads and writes, cache segments in memory and on disk.
+# A StatefulSet for its stable pod names: the console hashes each namespace onto them.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: temupuffer-query
+  labels: {app.kubernetes.io/name: temupuffer-query}
+spec:
+  replicas: {{ .Values.query.replicas }}
+  serviceName: temupuffer-query-peers
+  podManagementPolicy: Parallel
+  selector:
+    matchLabels: {app.kubernetes.io/name: temupuffer-query}
+  template:
+    metadata:
+      annotations:
+        # A hash of the ConfigMap and Secret (config.yaml): when either changes, e.g. a new API key
+        # hash, the pod template changes too, so helm upgrade restarts the pods. They read both
+        # as environment variables, only at start.
+        checksum/config: {{ include (print $.Template.BasePath "/config.yaml") . | sha256sum }}
+      labels:
+        app.kubernetes.io/name: temupuffer-query
+        azure.workload.identity/use: "true"
+    spec:
+      serviceAccountName: temupuffer
+      {{- include "temupuffer.placement" . | nindent 6 }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        fsGroup: 10001
+        seccompProfile: {type: RuntimeDefault}
+      terminationGracePeriodSeconds: 20
+      containers:
+        - name: query
+          image: {{ include "temupuffer.image" (dict "root" . "image" .Values.images.db) }}
+          command: ["python", "-m", "server.main"]
+          ports:
+            - {name: http, containerPort: 8080}
+          envFrom:
+            - configMapRef: {name: temupuffer-config}
+            - secretRef: {name: temupuffer-api}
+          env:
+            - name: NODE_ID
+              valueFrom: {fieldRef: {fieldPath: metadata.name}}
+            - {name: CACHE_DIR, value: /cache}
+            - {name: CACHE_MEMORY_BYTES, value: {{ .Values.query.cacheMemoryBytes | quote }}}
+            - {name: CACHE_DISK_BYTES, value: {{ .Values.query.cacheDiskBytes | quote }}}
+          # Ready only after the compare-and-swap self-test against Blob Storage passes.
+          readinessProbe:
+            httpGet: {path: /readyz, port: http}
+            periodSeconds: 5
+            failureThreshold: 2
+          livenessProbe:
+            httpGet: {path: /healthz, port: http}
+            periodSeconds: 10
+          startupProbe:
+            httpGet: {path: /healthz, port: http}
+            periodSeconds: 2
+            failureThreshold: 100
+          resources:
+            requests: {cpu: {{ .Values.query.cpu }}, memory: {{ .Values.query.memory }}}
+            limits: {memory: {{ .Values.query.memoryLimit }}}
+          {{- include "temupuffer.containerSecurity" . | nindent 10 }}
+          volumeMounts:
+            - {name: cache, mountPath: /cache}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - name: cache
+          emptyDir: {sizeLimit: {{ .Values.query.cacheDiskLimit }}}
+        - name: tmp
+          emptyDir: {sizeLimit: 64Mi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: temupuffer-query
+spec:
+  selector: {app.kubernetes.io/name: temupuffer-query}
+  ports:
+    - {name: http, port: 8080, targetPort: http}
+---
+# Headless: one DNS name per query pod, for the console's routing ring and cluster stats.
+apiVersion: v1
+kind: Service
+metadata:
+  name: temupuffer-query-peers
+spec:
+  clusterIP: None
+  selector: {app.kubernetes.io/name: temupuffer-query}
+  ports:
+    - {name: http, port: 8080, targetPort: http}
+{{- if gt (int .Values.query.replicas) 1 }}
+---
+# Only with 2+ replicas: with one, it would block every node drain (and so every upgrade).
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: temupuffer-query
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels: {app.kubernetes.io/name: temupuffer-query}
+{{- end }}

@@ -1,0 +1,93 @@
+# byoc-jumphost-ops: all of the ops identity's rights inside the cluster, row by row from
+# turbopuffer's table. (Its Azure roles only fetch a kubeconfig and edit node pools.)
+#
+#   get, list, watch                          yes   (explicit list below: no Secrets)
+#   read secrets                              no
+#   pods/log                                  yes
+#   pods/exec, pods/portforward               no
+#   create pods                               no
+#   delete pods                               yes   in temupuffer (the controller replaces them)
+#   patch/update deployments, sts, daemonsets yes   in temupuffer (rollout restart, config changes;
+#                                                   images still limited by the provenance policy)
+#   patch/update HPAs                         yes   in temupuffer
+#   patch/update node pools                   yes   Azure custom role, not Kubernetes
+#
+# Reads are listed by name, not "*": a wildcard would also match Secrets and nodes/proxy (the
+# kubelet's API, which can exec into pods).
+# __OPS_PRINCIPAL_ID__ is the ops identity's object ID (byoc-provision.sh fills it in).
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: byoc-jumphost-ops
+rules:
+  - apiGroups: [""]
+    resources: [pods, pods/log, services, endpoints, configmaps, events, nodes, namespaces,
+                persistentvolumeclaims, persistentvolumes, serviceaccounts, resourcequotas, limitranges]
+    verbs: [get, list, watch]
+  - apiGroups: [apps]
+    resources: [deployments, statefulsets, daemonsets, replicasets, controllerrevisions]
+    verbs: [get, list, watch]
+  - apiGroups: [autoscaling]
+    resources: [horizontalpodautoscalers]
+    verbs: [get, list, watch]
+  - apiGroups: [batch]
+    resources: [jobs, cronjobs]
+    verbs: [get, list, watch]
+  - apiGroups: [policy]
+    resources: [poddisruptionbudgets]
+    verbs: [get, list, watch]
+  - apiGroups: [networking.k8s.io]
+    resources: [networkpolicies, ingresses]
+    verbs: [get, list, watch]
+  - apiGroups: [discovery.k8s.io]
+    resources: [endpointslices]
+    verbs: [get, list, watch]
+  - apiGroups: [events.k8s.io]
+    resources: [events]
+    verbs: [get, list, watch]
+  - apiGroups: [storage.k8s.io]
+    resources: [storageclasses]
+    verbs: [get, list, watch]
+  - apiGroups: [rbac.authorization.k8s.io]
+    resources: [roles, rolebindings, clusterroles, clusterrolebindings]
+    verbs: [get, list, watch]
+  - apiGroups: [admissionregistration.k8s.io]
+    resources: [validatingadmissionpolicies, validatingadmissionpolicybindings]
+    verbs: [get, list, watch]
+  - apiGroups: [metrics.k8s.io]
+    resources: [pods, nodes]
+    verbs: [get, list]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: byoc-jumphost-ops
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: byoc-jumphost-ops}
+subjects:
+  - {apiGroup: rbac.authorization.k8s.io, kind: User, name: __OPS_PRINCIPAL_ID__}
+---
+# The few write actions, in the temupuffer namespace only.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: byoc-jumphost-ops
+  namespace: temupuffer
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [delete]
+  - apiGroups: [apps]
+    resources: [deployments, statefulsets, daemonsets]
+    verbs: [patch, update]
+  - apiGroups: [autoscaling]
+    resources: [horizontalpodautoscalers]
+    verbs: [patch, update]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: byoc-jumphost-ops
+  namespace: temupuffer
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: byoc-jumphost-ops}
+subjects:
+  - {apiGroup: rbac.authorization.k8s.io, kind: User, name: __OPS_PRINCIPAL_ID__}

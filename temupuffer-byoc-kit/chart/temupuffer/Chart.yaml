@@ -1,0 +1,9 @@
+# The temupuffer chart: what the installer installs once and the upgrader upgrades after that.
+# scripts/publish.sh pushes it to oci://<registry>.azurecr.io/charts/temupuffer (like turbopuffer's
+# tpuf chart in their registry).
+apiVersion: v2
+name: temupuffer
+description: temupuffer's data plane (query nodes, indexer, console) on Azure Blob Storage
+type: application
+version: 0.1.1   # 0.1.1: pods restart when config.yaml changes
+appVersion: "0.1.12"

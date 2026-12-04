@@ -1,0 +1,349 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>temupuffer BYOC kit</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@300;400;600;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: a technical explainer for one engineer, read before deploying
+   IDEA an atlas plate of the deployment: three strips (me, the jump host, Azure) on one axis
+   PICTURE the whole kit as one diagram: who acts, through which identity, on what
+   COLOUR deep sea #0a2540 ground, white ink, sky #8fd3ff for people and paths, signal pink #ff5c8a for data access
+   TYPE Hanken Grotesk 300 for titles, Hanken Grotesk for text
+   LAYOUT title and the one-paragraph answer, then the diagram full width; below, sections in one column with tables */
+:root{color-scheme:dark;--bg:#0a2540;--panel:#0f3155;--line:#2a557f;--ink:#ffffff;--soft:#c9dcef;--sky:#8fd3ff;--pink:#ff5c8a;--mute:#8fb0cf}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.6 "Hanken Grotesk",system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,56px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.wrap{max-width:1180px;margin:0 auto}
+h1{font-weight:300;font-size:clamp(34px,5vw,52px);line-height:1.05;letter-spacing:-.02em;margin:0 0 16px;text-wrap:balance}
+h2{font-weight:300;font-size:clamp(26px,3vw,34px);line-height:1.1;letter-spacing:-.01em;margin:0 0 14px;text-wrap:balance}
+h3{font-size:18px;font-weight:800;margin:26px 0 8px}
+p{margin:0 0 14px;max-width:72ch;color:var(--soft)}
+p strong,li strong{color:var(--ink)}
+.lead{font-size:19px;color:var(--ink);max-width:68ch}
+a{color:var(--sky)}
+code{font:15px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--sky);overflow-wrap:anywhere}
+pre{background:#071a30;border:1px solid var(--line);border-radius:8px;padding:14px 16px;overflow-x:auto;margin:0 0 16px}
+pre code{color:#e6f2ff;font-size:14px;overflow-wrap:normal;white-space:pre}
+nav.scroll{display:flex;gap:8px;overflow-x:auto;padding:12px max(5vw,16px);border-block:1px solid var(--line);background:#081f38}
+nav.scroll a{flex:none;color:var(--soft);text-decoration:none;font-size:15px;padding:6px 12px;border:1px solid var(--line);border-radius:999px}
+nav.scroll a:hover,nav.scroll a:focus-visible{color:var(--ink);border-color:var(--sky);outline:none}
+@media(min-width:900px){nav.scroll{position:sticky;top:0;z-index:2}}
+.figwrap{overflow-x:auto;margin-top:8px}
+figure{margin:0}
+figure svg{display:block;width:100%;min-width:760px;height:auto}
+figcaption{color:var(--mute);font-size:15px;margin-top:10px;max-width:80ch}
+svg text{font-family:"Hanken Grotesk",system-ui,sans-serif}
+.tbl{overflow-x:auto;margin:8px 0 18px}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th{text-align:left;font-weight:600;color:var(--sky);border-bottom:1px solid var(--line);padding:8px 10px;vertical-align:bottom}
+td{border-bottom:1px solid #1c4266;padding:9px 10px;vertical-align:top;color:var(--soft)}
+td:first-child{color:var(--ink);font-weight:600}
+ol.steps{list-style:none;padding:0;margin:0;counter-reset:s}
+ol.steps li{counter-increment:s;display:grid;grid-template-columns:44px minmax(0,1fr) auto;gap:6px 14px;padding:12px 0;border-bottom:1px solid #1c4266;align-items:baseline}
+ol.steps li::before{content:counter(s,decimal);font-weight:800;font-size:22px;color:var(--sky)}
+ol.steps .who{font-size:14px;color:var(--bg);background:var(--sky);border-radius:999px;padding:1px 10px;white-space:nowrap}
+ol.steps .who.me{background:#fff}
+ol.steps .who.pk{background:var(--pink)}
+ol.steps span.d{color:var(--soft)}
+ol.steps span.d b{color:var(--ink)}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:28px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:18px 20px}
+.card p:last-child,.card ul:last-child{margin-bottom:0}
+ul{margin:0 0 14px;padding-left:20px;color:var(--soft)}
+li{margin:4px 0}
+.warn{border-color:var(--pink)}
+.warn h3{color:var(--pink);margin-top:0}
+.alt{background:#0c2b4b}
+@media(max-width:760px){.two{grid-template-columns:minmax(0,1fr)}ol.steps li{grid-template-columns:34px minmax(0,1fr)}ol.steps .who{grid-column:2;justify-self:start}}
+@media(max-width:600px){table{font-size:13px}th,td{padding:6px 5px}}
+</style>
+</head>
+<body>
+
+<header class="band">
+<div class="wrap">
+<h1>temupuffer BYOC kit: how it works</h1>
+<p class="lead">temupuffer now deploys to AKS the way turbopuffer documents its Managed BYOC setup. I apply a small bootstrap as the admin. A jump host then builds the cluster using four narrow identities, and only I can grant cluster-admin, through an install window. The data can be reached only by pods that run under one workload identity and use digest-pinned images from my registry.</p>
+<p>Everything lives in <code>temupuffer/temupuffer-byoc-kit/</code> on branch <code>azure-revamp</code>. Nothing is deployed yet: the runlist below is what I run, in order.</p>
+</div>
+</header>
+
+<nav class="scroll" aria-label="Sections">
+<a href="#picture">The picture</a><a href="#runlist">Runlist</a><a href="#identities">Identities</a><a href="#secrets">Secrets</a><a href="#wi">Workload identity</a><a href="#files">Every file</a><a href="#diff">Differences</a><a href="#before">Before deploying</a><a href="#next">Next: CRDs</a>
+</nav>
+
+<section class="band" id="picture">
+<div class="wrap">
+<h2>Who acts, through which identity, on what</h2>
+<div class="figwrap">
+<figure>
+<svg viewBox="0 0 1200 640" role="img" aria-label="Three strips. Top: me on my Mac publishing images and the chart to ACR, applying the bootstrap, and running the window and bind commands. Middle: the jump host in East US 2 carrying the deployer, installer, ops and upgrader identities. Bottom: rg-temupuffer in East US with the AKS cluster, the data bucket, ACR and Log Analytics. Only the query and indexer pods reach the data, through the data identity.">
+<defs>
+<marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#8fd3ff"/></marker>
+<marker id="ahp" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#ff5c8a"/></marker>
+<marker id="ahw" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#ffffff"/></marker>
+</defs>
+<!-- strips -->
+<rect x="0" y="0" width="1200" height="118" fill="#0f3155"/>
+<rect x="0" y="128" width="1200" height="130" fill="#0c2b4b"/>
+<rect x="0" y="268" width="1200" height="372" fill="#0f3155"/>
+<text x="20" y="30" fill="#8fb0cf" font-size="15">My Mac: me as admin, and as the "vendor"</text>
+<text x="20" y="156" fill="#8fb0cf" font-size="15">Jump host · East US 2 · vm-temupuffer-jump · reached only through Bastion</text>
+<text x="20" y="296" fill="#8fb0cf" font-size="15">rg-temupuffer · East US</text>
+<!-- top strip boxes -->
+<rect x="20" y="46" width="250" height="56" rx="8" fill="none" stroke="#ffffff" stroke-width="1.5"/>
+<text x="145" y="70" fill="#fff" font-size="16" font-weight="600" text-anchor="middle">publish.sh</text>
+<text x="145" y="90" fill="#c9dcef" font-size="13" text-anchor="middle">build images, push chart</text>
+<rect x="300" y="46" width="250" height="56" rx="8" fill="none" stroke="#ffffff" stroke-width="1.5"/>
+<text x="425" y="70" fill="#fff" font-size="16" font-weight="600" text-anchor="middle">bootstrap</text>
+<text x="425" y="90" fill="#c9dcef" font-size="13" text-anchor="middle">network, data, identities, roles</text>
+<rect x="580" y="46" width="290" height="56" rx="8" fill="none" stroke="#ffffff" stroke-width="1.5"/>
+<text x="725" y="70" fill="#fff" font-size="16" font-weight="600" text-anchor="middle">admin commands</text>
+<text x="725" y="90" fill="#c9dcef" font-size="13" text-anchor="middle">bind data identity · window open/close</text>
+<rect x="900" y="46" width="280" height="56" rx="8" fill="none" stroke="#ffffff" stroke-width="1.5"/>
+<text x="1040" y="70" fill="#fff" font-size="16" font-weight="600" text-anchor="middle">sanity.sh</text>
+<text x="1040" y="90" fill="#c9dcef" font-size="13" text-anchor="middle">write, query, delete over HTTP</text>
+<!-- jump host identities -->
+<g font-size="15" font-weight="600" text-anchor="middle">
+<rect x="160" y="178" width="190" height="60" rx="30" fill="#8fd3ff"/><text x="255" y="203" fill="#0a2540">deployer</text><text x="255" y="222" fill="#0a2540" font-size="12" font-weight="400">Azure API only</text>
+<rect x="380" y="178" width="190" height="60" rx="30" fill="#8fd3ff"/><text x="475" y="203" fill="#0a2540">installer</text><text x="475" y="222" fill="#0a2540" font-size="12" font-weight="400">cluster-admin in window</text>
+<rect x="600" y="178" width="190" height="60" rx="30" fill="#8fd3ff"/><text x="695" y="203" fill="#0a2540">ops</text><text x="695" y="222" fill="#0a2540" font-size="12" font-weight="400">read, restart, no secrets</text>
+<rect x="820" y="178" width="190" height="60" rx="30" fill="#8fd3ff"/><text x="915" y="203" fill="#0a2540">upgrader</text><text x="915" y="222" fill="#0a2540" font-size="12" font-weight="400">helm upgrade only</text>
+</g>
+<!-- AKS -->
+<rect x="20" y="312" width="700" height="306" rx="10" fill="#0a2540" stroke="#8fd3ff" stroke-width="1.5"/>
+<text x="40" y="340" fill="#fff" font-size="17" font-weight="800">aks-temupuffer</text>
+<text x="40" y="360" fill="#c9dcef" font-size="13">Entra sign-in only · API server open to the jump host only</text>
+<rect x="40" y="378" width="190" height="220" rx="8" fill="none" stroke="#2a557f"/>
+<text x="135" y="402" fill="#fff" font-size="14" font-weight="600" text-anchor="middle">system pool</text>
+<text x="135" y="420" fill="#8fb0cf" font-size="12" text-anchor="middle">D2as_v5 · AKS pods only</text>
+<text x="135" y="470" fill="#c9dcef" font-size="13" text-anchor="middle">CoreDNS, Cilium,</text>
+<text x="135" y="488" fill="#c9dcef" font-size="13" text-anchor="middle">workload identity</text>
+<text x="135" y="506" fill="#c9dcef" font-size="13" text-anchor="middle">webhook, metrics</text>
+<rect x="250" y="378" width="450" height="220" rx="8" fill="none" stroke="#2a557f"/>
+<text x="475" y="402" fill="#fff" font-size="14" font-weight="600" text-anchor="middle">workload pool · ns temupuffer</text>
+<text x="475" y="420" fill="#8fb0cf" font-size="12" text-anchor="middle">E2as_v5 · tainted: temupuffer only · Pod Security restricted</text>
+<rect x="270" y="440" width="130" height="54" rx="6" fill="#ff5c8a"/><text x="335" y="463" fill="#0a2540" font-size="14" font-weight="800" text-anchor="middle">query</text><text x="335" y="481" fill="#0a2540" font-size="12" text-anchor="middle">SA temupuffer</text>
+<rect x="410" y="440" width="130" height="54" rx="6" fill="#ff5c8a"/><text x="475" y="463" fill="#0a2540" font-size="14" font-weight="800" text-anchor="middle">indexer</text><text x="475" y="481" fill="#0a2540" font-size="12" text-anchor="middle">SA temupuffer</text>
+<rect x="550" y="440" width="130" height="54" rx="6" fill="none" stroke="#fff"/><text x="615" y="463" fill="#fff" font-size="14" font-weight="800" text-anchor="middle">console</text><text x="615" y="481" fill="#c9dcef" font-size="12" text-anchor="middle">no identity</text>
+<text x="475" y="530" fill="#c9dcef" font-size="13" text-anchor="middle">admission policy: data-identity pods run only</text>
+<text x="475" y="548" fill="#c9dcef" font-size="13" text-anchor="middle">crtemupuffer1 images pinned by digest</text>
+<text x="475" y="576" fill="#c9dcef" font-size="13" text-anchor="middle">network policy: default deny · HTTPS out · no IMDS</text>
+<!-- resources right -->
+<rect x="770" y="312" width="410" height="78" rx="8" fill="none" stroke="#ff5c8a" stroke-width="2"/>
+<text x="790" y="340" fill="#fff" font-size="16" font-weight="800">data bucket</text>
+<text x="790" y="360" fill="#c9dcef" font-size="13">sttemupufferps45nf / container temupuffer</text>
+<text x="790" y="378" fill="#ff5c8a" font-size="13">only id-temupuffer-data · no shared keys</text>
+<rect x="770" y="410" width="410" height="60" rx="8" fill="none" stroke="#2a557f"/>
+<text x="790" y="436" fill="#fff" font-size="16" font-weight="800">crtemupuffer1 (ACR)</text>
+<text x="790" y="456" fill="#c9dcef" font-size="13">images + oci chart · kubelet, installer, upgrader pull</text>
+<rect x="770" y="490" width="410" height="60" rx="8" fill="none" stroke="#2a557f"/>
+<text x="790" y="516" fill="#fff" font-size="16" font-weight="800">log-temupuffer</text>
+<text x="790" y="536" fill="#c9dcef" font-size="13">kube-audit-admin: who changed what</text>
+<rect x="770" y="570" width="410" height="48" rx="8" fill="none" stroke="#2a557f"/>
+<text x="790" y="599" fill="#fff" font-size="15" font-weight="600">vnet-temupuffer · 7 identities · 2 custom roles</text>
+<!-- arrows -->
+<path d="M255 238 C255 270 300 290 330 312" fill="none" stroke="#8fd3ff" stroke-width="2" marker-end="url(#ah)"/>
+<text x="268" y="278" fill="#8fd3ff" font-size="13">builds AKS</text>
+<path d="M475 238 L475 312" fill="none" stroke="#8fd3ff" stroke-width="2" marker-end="url(#ah)"/>
+<path d="M695 238 C695 270 640 290 610 312" fill="none" stroke="#8fd3ff" stroke-width="2" marker-end="url(#ah)"/>
+<text x="490" y="290" fill="#8fd3ff" font-size="13">kubectl / helm</text>
+<path d="M915 238 C915 280 760 290 700 312" fill="none" stroke="#8fd3ff" stroke-width="2" marker-end="url(#ah)"/>
+<path d="M400 467 C560 420 700 360 768 352" fill="none" stroke="#ff5c8a" stroke-width="2.5" marker-end="url(#ahp)"/>
+<text x="600" y="380" fill="#ff5c8a" font-size="13" font-weight="600">workload identity</text>
+<path d="M145 102 C145 200 760 380 768 440" fill="none" stroke="#ffffff" stroke-width="1.5" stroke-dasharray="5 5" marker-end="url(#ahw)"/>
+<path d="M425 102 L425 128" fill="none" stroke="#ffffff" stroke-width="1.5" marker-end="url(#ahw)"/>
+<path d="M725 102 C725 150 520 160 490 178" fill="none" stroke="#ffffff" stroke-width="1.5" marker-end="url(#ahw)"/>
+<text x="610" y="146" fill="#fff" font-size="13">grants the window</text>
+<path d="M1040 102 C1040 300 700 470 682 467" fill="none" stroke="#ffffff" stroke-width="1.5" stroke-dasharray="5 5" marker-end="url(#ahw)"/>
+<text x="1052" y="140" fill="#fff" font-size="13">HTTP, my IP only</text>
+</svg>
+<figcaption>Blue identities act on the cluster from the jump host. Pink marks the only path to the data: query and indexer pods, running as ServiceAccount <code>temupuffer</code>, exchange its token for the data identity. White arrows are things I do from my Mac.</figcaption>
+</figure>
+</div>
+</div>
+</section>
+
+<section class="band alt" id="runlist">
+<div class="wrap">
+<h2>The runlist: ten steps, each by one actor</h2>
+<p>Same order as turbopuffer's Managed BYOC runlist. Exact commands are in the kit's <code>README.md</code>.</p>
+<ol class="steps">
+<li><span class="d"><b>Clean up the old cluster</b> and its identities. The storage account (your data) and the registry stay.</span><span class="who me">me</span></li>
+<li><span class="d"><b>generate-secrets.py</b> writes <code>values.secret.yaml</code> and prints the API key once. Save it.</span><span class="who me">me</span></li>
+<li><span class="d"><b>Apply the bootstrap</b> with <code>az deployment group create</code>. It creates the network, the four people identities plus three system identities, the role assignments (built-in roles, plus the deployer's custom role), the audit workspace and the jump host, and updates the storage account and registry.</span><span class="who me">me</span></li>
+<li><span class="d"><b>publish.sh crtemupuffer1</b> builds the two images (with the new hashed-key code), pushes them, pins their digests in the chart, and pushes the chart to ACR.</span><span class="who me">me as vendor</span></li>
+<li><span class="d"><b>Copy the kit to the jump host</b> through a Bastion tunnel, and sign in with my Entra user (<code>az network bastion ssh --auth-type AAD</code>). The VM has no open port; every session is in Entra's and Bastion's logs.</span><span class="who me">me</span></li>
+<li><span class="d"><b>byoc-provision.sh cluster</b> deploys <code>azure/cluster/main.bicep</code>. The deployer can build AKS but can't get a kubeconfig.</span><span class="who">deployer</span></li>
+<li><span class="d"><b>workload_identity_bind</b>, an output of the bootstrap: lets ServiceAccount <code>temupuffer</code> use the data identity. The install window is already open: the bootstrap opened it, as turbopuffer's does.</span><span class="who me">me</span></li>
+<li><span class="d"><b>byoc-provision.sh install 0.1.0</b> applies the policies (namespace, RBAC, admission policy, network policies), then the first <code>helm install</code>.</span><span class="who">installer</span></li>
+<li><span class="d"><b>sanity.sh</b> from my Mac: wrong key refused, write, vector query, full-text query, delete.</span><span class="who me">me</span></li>
+<li><span class="d"><b>install_window_close</b>. Then <code>byoc-provision.sh check</code> shows what ops and upgrader can and can't do.</span><span class="who pk">me, then ops + upgrader</span></li>
+</ol>
+</div>
+</section>
+
+<section class="band" id="identities">
+<div class="wrap">
+<h2>Four people identities, three system identities</h2>
+<p>As in turbopuffer's kit, Azure roles only let each identity work through the Azure API and fetch a kubeconfig; everything ops and the upgrader can do inside the cluster comes from the Kubernetes roles <code>byoc-jumphost-ops</code> and <code>byoc-helm-upgrader</code>, written row by row from turbopuffer's tables. Azure roles are built in wherever one fits; the deployer's and the node pool role are custom because none does. Assignments use the AVM module <code>resource-role-assignment</code>. Every permission is granted by me, in the bootstrap or with its outputs. Phase 2 grants nothing, so the deployer can run it without being able to give anyone, itself included, more power.</p>
+<div class="tbl"><table>
+<thead><tr><th>Identity</th><th>Can</th><th>Can't</th><th>How it's enforced</th></tr></thead>
+<tbody>
+<tr><td>Deployer</td><td>Build and change AKS, the network, diagnostics</td><td>Grant roles, touch identities, storage, the registry or VMs; get a kubeconfig; run-command</td><td>Custom role: <code>*</code> minus a <code>notActions</code> list. Managed Identity Operator only on the two cluster identities</td></tr>
+<tr><td>Installer</td><td>Anything in the cluster, while the window is open</td><td>Anything in the cluster when it's closed</td><td><em>AKS RBAC Cluster Admin</em> on the resource group: the bootstrap opens it, I close it</td></tr>
+<tr><td>Ops</td><td>Read, pod logs, delete pods, rollout restart, HPAs, node pool size</td><td>Read Secrets, exec, port-forward, create pods</td><td>Built-in <em>AKS Cluster User</em> + custom node pool role; in the cluster, Kubernetes role <code>byoc-jumphost-ops</code></td></tr>
+<tr><td>Upgrader</td><td>Read everything (Secrets too), write the chart's kinds in <code>temupuffer</code></td><td>Exec, port-forward, change admission policies, escalate or bind roles</td><td>Built-in <em>AKS Cluster User</em>; in the cluster, Kubernetes role <code>byoc-helm-upgrader</code></td></tr>
+<tr><td>id-aks-cluster</td><td>Run the control plane, manage the node network</td><td>Data</td><td>Network Contributor on the VNet</td></tr>
+<tr><td>id-aks-kubelet</td><td>Pull images</td><td>Data</td><td>AcrPull</td></tr>
+<tr><td>id-temupuffer-data</td><td>Read and write blobs in one container</td><td>Anything else</td><td>Storage Blob Data Contributor on the container; federated only to <code>system:serviceaccount:temupuffer:temupuffer</code></td></tr>
+</tbody></table></div>
+<div class="two">
+<div class="card">
+<h3>Why the deployer has no way up</h3>
+<ul>
+<li>No <code>Microsoft.Authorization</code> writes: it can't assign or create roles.</li>
+<li>No <code>assign/action</code> on the resource group, only on the cluster's two identities. Otherwise it could attach the data identity to something it controls.</li>
+<li>No federated credential writes: it can't point the data identity at another cluster.</li>
+<li>No <code>runCommand</code> or credential listing: <code>az aks command invoke</code> would otherwise be <code>kubectl</code> through the back door.</li>
+</ul>
+</div>
+<div class="card">
+<h3>What the built-in roles cost</h3>
+<p><strong>Deployer stays custom:</strong> the built-in <em>AKS Contributor Role</em> has <code>managedClusters/*</code>, so it could turn local accounts back on and download the admin kubeconfig.</p>
+<p><strong>Why not the built-in AKS RBAC roles inside the cluster:</strong> <em>AKS RBAC Reader</em> can't read logs or nodes or restart anything; <em>AKS RBAC Writer</em> can, but also reads Secrets, execs into pods and creates any pod. Neither matches turbopuffer's tables, so in-cluster rights are Kubernetes roles, as theirs are.</p>
+<p><strong>Upgrader reads Secrets</strong> because Helm keeps each release in one. Nothing in them is the API key: the cluster holds only its hash.</p>
+</div>
+</div>
+</div>
+</section>
+
+<section class="band alt" id="secrets">
+<div class="wrap">
+<h2>Secrets: the cluster stores a hash, not the key</h2>
+<div class="two">
+<div>
+<p><code>generate-secrets.py</code> makes three values. Only the client ever holds the API key. The cluster checks a key by hashing what arrives and comparing it with the stored hash, so anyone who reads the Secret gets nothing usable. That's why there's no Key Vault for it: there's nothing to vault.</p>
+<p>The <strong>intra-cluster token</strong> is separate because pods call each other (cluster stats). A cluster that only has the hash can't send the key, so it needs its own value. Before this change temupuffer used one key for both.</p>
+<p>Code change in temupuffer (tests: 62 passed): <code>db/temupuffer/config.py</code> gained <code>API_KEY_SHA256</code>, <code>INTRA_CLUSTER_TOKEN</code>, <code>token_ok()</code> and <code>peer_token()</code>; <code>server/main.py</code> and <code>indexer/main.py</code> call them. With no hash set, the local and homelab setups behave as before.</p>
+</div>
+<div class="tbl"><table>
+<thead><tr><th>Value</th><th>Where it lives</th><th>Secret?</th></tr></thead>
+<tbody>
+<tr><td>API key</td><td>Printed once; you and the apps that call temupuffer</td><td>Yes</td></tr>
+<tr><td>apiKeySha256</td><td>Kubernetes Secret <code>temupuffer-api</code></td><td>No: base64(sha256(key)) of a random 256-bit key can't be reversed</td></tr>
+<tr><td>intraClusterToken</td><td>Same Secret</td><td>Yes, never leaves the cluster</td></tr>
+<tr><td>orgId</td><td>Same Secret</td><td>No</td></tr>
+</tbody></table></div>
+</div>
+</div>
+</section>
+
+<section class="band" id="wi">
+<div class="wrap">
+<h2>Workload identity: how a pod gets a Blob token with no secret</h2>
+<ol class="steps">
+<li><span class="d">The pod runs as ServiceAccount <code>temupuffer</code>, which is annotated with the data identity's client ID and labelled <code>azure.workload.identity/use</code>.</span><span class="who">Kubernetes</span></li>
+<li><span class="d">AKS's webhook mounts a short-lived ServiceAccount token, signed by the cluster's <b>OIDC issuer</b>, into the pod.</span><span class="who">AKS</span></li>
+<li><span class="d">The Azure SDK (<code>DefaultAzureCredential</code>) sends that token to Entra ID.</span><span class="who pk">pod</span></li>
+<li><span class="d">Entra checks the <b>federated credential</b> on <code>id-temupuffer-data</code>: the issuer must be this cluster's, and the subject must be <code>system:serviceaccount:temupuffer:temupuffer</code>. Then it returns an Azure token.</span><span class="who">Entra ID</span></li>
+<li><span class="d">The pod calls Blob Storage with that token. The role allows only the <code>temupuffer</code> container.</span><span class="who pk">pod</span></li>
+</ol>
+<p style="margin-top:16px">The trust is the federated credential, so <strong>whoever can create one controls the data</strong>. That's why only I create it (<code>workload_identity_bind</code>). And because any pod that can mount that ServiceAccount's token could exchange it, the admission policy matches on the ServiceAccount, not on the label.</p>
+</div>
+</section>
+
+<section class="band alt" id="files">
+<div class="wrap">
+<h2>Every file, and what it does</h2>
+<div class="tbl"><table>
+<thead><tr><th>File</th><th>What's in it</th><th>Used by</th></tr></thead>
+<tbody>
+<tr><td>azure/bootstrap/main.bicep</td><td>7 identities, 2 custom roles (deployer, node pools), every role assignment (16, plus the window), two VNets and an NSG, storage (AVM), ACR (AVM), Log Analytics (AVM), the jump host VM (AVM) and its public IP. Outputs: the admin commands</td><td>me, step 4</td></tr>
+<tr><td>azure/bootstrap/bootstrap.example.bicepparam</td><td>Jump host region, my IP, SSH key (break-glass). My object ID comes from <code>deployer()</code>, account and registry names. Copy to <code>bootstrap.bicepparam</code> (gitignored)</td><td>me</td></tr>
+<tr><td>azure/bootstrap/jumphost-cloud-init.yaml</td><td>Installs az, kubectl, kubelogin, helm; writes names and client IDs to <code>/etc/temupuffer-byoc.env</code></td><td>jump host's first boot</td></tr>
+<tr><td>azure/cluster/main.bicep</td><td>AKS (AVM): Entra-only, Azure RBAC, OIDC + workload identity, Cilium, system + tainted workload pool, audit logs, Sunday upgrade window, no surge</td><td>deployer</td></tr>
+<tr><td>azure/cluster/byoc-provision.sh</td><td><code>cluster</code>, <code>install</code>, <code>check</code>, <code>upgrade</code>: each acts as its identity</td><td>jump host</td></tr>
+<tr><td>azure/cluster/policies/00…40</td><td>Namespace (restricted), <code>byoc-jumphost-ops</code> and <code>byoc-helm-upgrader</code> (turbopuffer's tables), image provenance policy, network policies</td><td>installer</td></tr>
+<tr><td>chart/temupuffer</td><td>Query StatefulSet, indexer, console + load balancer, ConfigMap, Secret, ServiceAccount; images by digest</td><td>installer, upgrader</td></tr>
+<tr><td>scripts/generate-secrets.py, apikey.py</td><td>Make the secrets; hash a key to check it</td><td>me</td></tr>
+<tr><td>scripts/publish.sh</td><td>Build, push, pin digests, push the chart</td><td>me as vendor</td></tr>
+<tr><td>scripts/act-as.sh</td><td><code>source scripts/act-as.sh ops</code>: sign in as that identity, kubeconfig with kubelogin</td><td>jump host</td></tr>
+<tr><td>scripts/sanity.sh</td><td>Six checks against the running API</td><td>me</td></tr>
+</tbody></table></div>
+<p>Checked before handing over: both Bicep files compile; an Azure what-if of the bootstrap succeeded (19 resources to create); the chart lints and renders; <code>sanity.sh</code> passed all six checks against a local server using a hashed key; the dev key is refused.</p>
+</div>
+</section>
+
+<section class="band" id="diff">
+<div class="wrap">
+<h2>Where it differs from turbopuffer, and why</h2>
+<div class="tbl"><table>
+<thead><tr><th>turbopuffer</th><th>This kit</th><th>Why</th></tr></thead>
+<tbody>
+<tr><td>Terraform + state bucket</td><td>Bicep, <code>az deployment group create</code>, no state bucket</td><td>My tool; ARM keeps the state</td></tr>
+<tr><td>Bootstrap opens the window</td><td>Same, on the resource group</td><td>The cluster doesn't exist yet</td></tr>
+<tr><td>Data identity binding: not documented</td><td>I bind it (<code>workload_identity_bind</code>)</td><td>Binding = data access; the deployer must not have it</td></tr>
+<tr><td>Teleport, outbound-only SSH</td><td>Azure Bastion (Standard) + Entra sign-in: no open port on the VM, sessions logged</td><td>Azure's equivalent of Teleport</td></tr>
+<tr><td>Query + index pools, NVMe, Karpenter</td><td>System pool + one tainted workload pool, fixed</td><td>Trial: 4 vCPU per region</td></tr>
+<tr><td>Upgrades with spare capacity</td><td><code>maxSurge 0</code>: short outage</td><td>No quota for a surge node</td></tr>
+<tr><td>cosign signatures</td><td>Digest pinning + registry check</td><td>A CEL policy can't verify signatures</td></tr>
+<tr><td>TLS ingress</td><td>HTTP load balancer, my IP only</td><td>Lab only</td></tr>
+<tr><td>Control-plane agent + TurbopufferOperation CRD</td><td>Not yet</td><td>Next step, below</td></tr>
+</tbody></table></div>
+</div>
+</section>
+
+<section class="band alt" id="before">
+<div class="wrap">
+<h2>Before deploying</h2>
+<div class="two">
+<div class="card warn">
+<h3>Delete first (irreversible)</h3>
+<ul>
+<li><code>aks-temupuffer</code> (its node resource group goes with it). The new cluster uses the same name and needs the 4 vCPU.</li>
+<li><code>vnet-temupuffer</code>, <code>id-aks-temupuffer</code>, <code>id-temupuffer</code>, and their role assignments on the storage account, registry and VNet.</li>
+<li>Kept: <code>sttemupufferps45nf</code> (containers <code>temupuffer</code>, <code>temupuffer-search</code>) and <code>crtemupuffer1</code>.</li>
+<li>After the bootstrap the account has no shared keys and no IP rules, so the homelab can't reach it any more.</li>
+</ul>
+</div>
+<div class="card">
+<h3>Cost (about, East US list prices)</h3>
+<ul>
+<li>Running: roughly $15 a day: Bastion about $7, plus two AKS nodes, the jump host, disks, public IPs, ACR Basic, and audit logs capped at 0.5 GB a day.</li>
+<li>Bastion can't be stopped, only deleted (<code>bastion_delete</code> output); re-applying the bootstrap brings it back.</li>
+<li>Stopped (<code>az aks stop</code>, <code>az vm deallocate</code>, Bastion deleted): roughly $2 a day for disks, IPs and the registry.</li>
+<li>The $200 trial credit runs out in under two weeks if everything is left on. Stop it when you're done for the day.</li>
+</ul>
+</div>
+</div>
+<h3>If something doesn't work</h3>
+<ul>
+<li><strong><code>check</code> shows "no" for everything as ops:</strong> the Kubernetes username for a managed identity may not be its object ID. The <code>whoami</code> line prints the real one; put that in <code>10-rbac-ops.yaml</code> / <code>20-rbac-upgrader.yaml</code> and re-apply during a window.</li>
+<li><strong>Re-applying the bootstrap reopens the window</strong> unless you pass <code>-p installWindowOpen=false</code>.</li>
+<li><strong>Query pod not Ready:</strong> <code>kubectl -n temupuffer logs temupuffer-query-0 | grep -i selftest</code>. A 403 means the bind step is missing or the role is still propagating (a few minutes).</li>
+<li><strong>Pods rejected:</strong> the admission policy names the reason. An image without a digest or from another registry is refused by design.</li>
+</ul>
+</div>
+</section>
+
+<section class="band" id="next">
+<div class="wrap">
+<h2>Next: a CRD, so you can see what a CRD really is</h2>
+<p>turbopuffer runs every operation (upgrade, reindex, compact) as a <code>TurbopufferOperation</code> object that a controller in the cluster moves through <code>REQUIRES_APPROVAL → PENDING → RUNNING → SUCCESS / FAILURE</code>. The next piece of this kit is the same shape in <code>azure/cluster-core</code>:</p>
+<ul>
+<li><strong>First the CRD alone.</strong> Apply it, create a <code>TemuOperation</code>, and watch nothing happen. A CRD is only a new kind of object stored in etcd.</li>
+<li><strong>Then the controller.</strong> A small Go program watches those objects and does the work (compact a namespace, warm the cache), writing progress into <code>status</code>. It runs with its own narrow role, installed during a window.</li>
+<li>Go isn't installed on the Mac yet (<code>brew install go</code>).</li>
+</ul>
+</div>
+</section>
+
+</body>
+</html>

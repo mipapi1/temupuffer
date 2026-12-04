@@ -1,0 +1,32 @@
+#cloud-config
+# The jump host's first boot: the tools, and the names and client IDs the scripts need.
+# main.bicep fills in the numbered placeholders. None of these values is a secret.
+package_update: true
+packages: [jq, python3]
+write_files:
+  # The Entra login extension and Ubuntu's own updates run apt at boot too. Without this, the
+  # Azure CLI install fails on the dpkg lock ("Could not get lock /var/lib/dpkg/lock-frontend").
+  - path: /etc/apt/apt.conf.d/99-wait-for-lock
+    content: |
+      DPkg::Lock::Timeout "600";
+  - path: /etc/temupuffer-byoc.env
+    permissions: '0644'
+    content: |
+      SUBSCRIPTION_ID={0}
+      RESOURCE_GROUP={1}
+      CLUSTER_NAME={2}
+      REGISTRY_NAME={3}
+      STORAGE_ACCOUNT={4}
+      DATA_CLIENT_ID={5}
+      DEPLOYER_CLIENT_ID={6}
+      INSTALLER_CLIENT_ID={7}
+      OPS_CLIENT_ID={8}
+      UPGRADER_CLIENT_ID={9}
+      OPS_PRINCIPAL_ID={10}
+      UPGRADER_PRINCIPAL_ID={11}
+      ADMIN_IP={12}
+runcmd:
+  - curl -sL https://aka.ms/InstallAzureCLIDeb | bash
+  - command -v az || (sleep 60 && curl -sL https://aka.ms/InstallAzureCLIDeb | bash)   # one retry
+  - az aks install-cli
+  - curl -fsSL https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-3 | bash

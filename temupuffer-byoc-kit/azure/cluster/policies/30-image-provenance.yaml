@@ -1,0 +1,43 @@
+# Workload image provenance (turbopuffer: "only images from turbopuffer's registry can run as a
+# workload identity").
+#
+# Any pod in temupuffer that uses the ServiceAccount the data identity trusts must run only
+# digest-pinned images from my registry. It matches on the ServiceAccount, not on the
+# azure.workload.identity/use label: a pod without the label can still mount that account's
+# token and exchange it, so the label isn't the boundary.
+# __REGISTRY__ is the ACR name (byoc-provision.sh fills it in).
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: temupuffer-image-provenance
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    namespaceSelector:
+      matchLabels: {kubernetes.io/metadata.name: temupuffer}
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [pods]
+  matchConditions:
+    - name: uses-the-data-identity
+      expression: object.spec.serviceAccountName == 'temupuffer'
+  variables:
+    - name: images
+      expression: >-
+        object.spec.containers.map(c, c.image) +
+        (has(object.spec.initContainers) ? object.spec.initContainers.map(c, c.image) : [])
+  validations:
+    - expression: >-
+        variables.images.all(i, i.startsWith('__REGISTRY__.azurecr.io/') && i.contains('@sha256:'))
+      messageExpression: >-
+        'pods using the data identity may only run digest-pinned images from __REGISTRY__.azurecr.io'
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: temupuffer-image-provenance
+spec:
+  policyName: temupuffer-image-provenance
+  validationActions: [Deny]
