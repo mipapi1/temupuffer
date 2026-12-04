@@ -25,7 +25,6 @@ Run locally:  cd db && STORE=memory ../.venv/bin/python -m server.main
 
 from __future__ import annotations
 
-import hmac
 import json
 import os
 import socket
@@ -80,7 +79,7 @@ def create_app(settings: config.Settings | None = None, store: storage.ObjectSto
     def auth(request: Request) -> None:
         header = request.headers.get("authorization", "")
         token = header[7:] if header.lower().startswith("bearer ") else ""
-        if not hmac.compare_digest(token.encode(), s.api_key.encode()):
+        if not s.token_ok(token):
             raise HTTPException(401, "missing or invalid API key (use Authorization: Bearer <key>)")
 
     async def json_body(request: Request) -> dict:
@@ -169,7 +168,7 @@ def _peer_urls(urls: str, dns: str, port: int) -> list[str]:
 
 def cluster_stats(s: config.Settings, engine: Engine) -> dict:
     """Ask every node for its stats. If no peers are configured, report just this one."""
-    headers = {"authorization": f"Bearer {s.api_key}"}
+    headers = {"authorization": f"Bearer {s.peer_token()}"}
     query_urls = _peer_urls(s.peer_urls, s.peer_dns, s.peer_port)
     indexer_urls = _peer_urls(s.indexer_urls, s.indexer_dns, s.indexer_port)
 

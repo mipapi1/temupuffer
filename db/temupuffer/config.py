@@ -7,11 +7,19 @@ numbers are scaled down for the demo and which ones match production.
 
 from __future__ import annotations
 
+import base64
+import hashlib
+import hmac
 import os
 import socket
 from dataclasses import dataclass, field
 
 MiB = 1024 * 1024
+
+
+def key_hash(key: str) -> str:
+    """base64(sha256(key)): the form an API key is stored in (turbopuffer's BYOC kit uses it too)."""
+    return base64.b64encode(hashlib.sha256(key.encode()).digest()).decode()
 
 
 def _env(name: str, default: str) -> str:
@@ -51,6 +59,12 @@ class Settings:
     # --- Node identity and auth ------------------------------------------
     node_id: str = field(default_factory=lambda: _env("NODE_ID", socket.gethostname()))
     api_key: str = field(default_factory=lambda: _env("API_KEY", "tpuf-dev-key"))
+    # BYOC kit: the cluster stores only the key's hash (temupuffer-byoc-kit/scripts/generate-secrets.py),
+    # so nothing in it can give the key away. Empty: the hash of API_KEY (local and homelab setups).
+    api_key_sha256: str = field(default_factory=lambda: _env("API_KEY_SHA256", ""))
+    # Token the pods send each other (cluster stats). A cluster that stores only the hash can't send the
+    # API key itself. Empty: API_KEY.
+    intra_cluster_token: str = field(default_factory=lambda: _env("INTRA_CLUSTER_TOKEN", ""))
     # Startup check that the store honours If-None-Match and If-Match.
     selftest: bool = field(default_factory=lambda: _bool("SELFTEST", True))
 
@@ -121,6 +135,18 @@ class Settings:
     indexer_urls: str = field(default_factory=lambda: _env("INDEXER_URLS", ""))
     indexer_dns: str = field(default_factory=lambda: _env("INDEXER_DNS", ""))
     indexer_port: int = field(default_factory=lambda: _int("INDEXER_PORT", 8081))
+
+    def token_ok(self, token: str) -> bool:
+        """True for the API key (checked by its hash) or the intra-cluster token."""
+        if not token:
+            return False
+        if hmac.compare_digest(key_hash(token), self.api_key_sha256 or key_hash(self.api_key)):
+            return True
+        return bool(self.intra_cluster_token) and hmac.compare_digest(token.encode(), self.intra_cluster_token.encode())
+
+    def peer_token(self) -> str:
+        """What a pod sends when it calls another pod."""
+        return self.intra_cluster_token or self.api_key
 
 
 def load() -> Settings:

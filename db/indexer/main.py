@@ -9,7 +9,6 @@ Run locally:  cd db && ../.venv/bin/python -m indexer.main
 
 from __future__ import annotations
 
-import hmac
 import os
 import sys
 import threading
@@ -56,7 +55,7 @@ def create_app(settings: config.Settings | None = None, store: storage.ObjectSto
     def node(request: Request):
         header = request.headers.get("authorization", "")
         token = header[7:] if header.lower().startswith("bearer ") else ""
-        if not hmac.compare_digest(token.encode(), s.api_key.encode()):
+        if not s.token_ok(token):
             raise HTTPException(401, "missing or invalid API key")
         return idx.stats()
 

@@ -70,3 +70,19 @@ def test_debug_endpoints(client):
     assert "dbg" in client.get("/debug/queue", headers=KEY).json()["jobs"]
     cluster = client.get("/debug/cluster", headers=KEY).json()
     assert cluster["query_nodes"][0]["writes"] == 1
+
+
+def test_hashed_key_and_intra_cluster_token(settings, store):
+    """BYOC kit setup: only the key's hash is configured, plus a separate token for pod-to-pod calls."""
+    from temupuffer.config import key_hash
+    settings.api_key = "unused-dev-key"
+    settings.api_key_sha256 = key_hash("real-key")
+    settings.intra_cluster_token = "pod-token"
+    settings.selftest = True
+    with TestClient(create_app(settings, store)) as c:
+        assert c.get("/v1/namespaces", headers={"Authorization": "Bearer real-key"}).status_code == 200
+        assert c.get("/v1/namespaces", headers={"Authorization": "Bearer pod-token"}).status_code == 200
+        # With a hash configured, the plain API_KEY is no longer accepted.
+        assert c.get("/v1/namespaces", headers={"Authorization": "Bearer unused-dev-key"}).status_code == 401
+        assert c.get("/v1/namespaces", headers={"Authorization": f"Bearer {key_hash('real-key')}"}).status_code == 401
+    assert settings.peer_token() == "pod-token"
