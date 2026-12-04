@@ -148,8 +148,10 @@ BACKENDS="silo|SILO (S3)|temupuffer-query.temupuffer.svc.cluster.local:8080,azur
 ```
 
 Each entry is `id|label|host:port` and is served at `/b/<id>/api/`; `/api/` still goes to
-`QUERY_UPSTREAM`. Same queries, different object store: a cold BM25 query took ~130 ms on in-cluster
-SILO and ~630 ms on Azure from a home lab; warm, ~7 ms vs ~50 ms (two round trips to Azure).
+`QUERY_UPSTREAM`. Same queries, different object store: when my homelab ran both stacks (November
+2026), a cold BM25 query took ~130 ms on in-cluster SILO and ~630 ms on Azure; warm, ~7 ms vs ~50 ms
+(two round trips to Azure). The homelab runs on SILO only now: the Azure stack needs a storage
+account the homelab can reach, and Azure now lives in [temupuffer-byoc-kit](temupuffer-byoc-kit/README.md).
 
 **Load some data** (needs Python 3.11+; `make venv` creates `.venv`):
 
