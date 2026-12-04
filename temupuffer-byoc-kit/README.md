@@ -63,10 +63,14 @@ the step says **jump host** (then from `~/temupuffer-byoc-kit` there).
    ```bash
    python3 temupuffer-byoc-kit/scripts/generate-secrets.py
    ```
-2. **Fill in the settings.** Copy the example, then replace every `<placeholder>` in the copy (my IP, SSH key).
+2. **Fill in the settings.** Copy the example (the copy is gitignored: it holds my IP and SSH key).
    ```bash
    cp temupuffer-byoc-kit/azure/bootstrap/bootstrap.example.bicepparam temupuffer-byoc-kit/azure/bootstrap/bootstrap.bicepparam
+   curl -s https://api.ipify.org        # my IP → adminIp
+   cat ~/.ssh/id_ed25519.pub            # the whole line → jumpHostSshPublicKey
    ```
+   Open `temupuffer-byoc-kit/azure/bootstrap/bootstrap.bicepparam` and paste those two over their
+   `<…>` placeholders, keeping the quotes. Everything else can stay as it is.
 3. **Bootstrap** (network, storage, registry, jump host, identities). It also opens the install window.
    ```bash
    az group create -n rg-temupuffer -l westus2
