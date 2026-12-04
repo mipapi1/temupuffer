@@ -36,7 +36,7 @@ spec:
             - configMapRef: {name: search-config}
             - secretRef: {name: search-secrets}
           # LOAD_CONCURRENCY from search-config: 2 in the homelab (one indexer, 429s cap it anyway),
-          # 4 on AKS (two indexers). ~1 GB resident at concurrency 4 (2026-11-16).
+          # 4 with two indexers. ~1 GB resident at concurrency 4 (2026-11-16).
           resources:
             requests: {cpu: 500m, memory: 1Gi}
             limits: {memory: 1536Mi}

@@ -69,7 +69,7 @@ Options:
 | `--host NAME` | none | add a hostname to the Ingress. **Use this on a shared cluster**: without a host the Ingress answers on every hostname nothing else claims |
 | `--registry R` | none | push to and pull from `R/temupuffer-db`, `R/temupuffer-console` |
 | `--no-build` | build | images are already in `--registry` |
-| `--tag T` | `0.1.7` | image tag |
+| `--tag T` | `0.1.12` | image tag |
 | `--import MODE` | `auto` | `auto`, `ssh:n1,n2` or `none` |
 | `--s3-endpoint URL` | bundled SILO | use existing S3/MinIO; set `S3_ACCESS_KEY` and `S3_SECRET_KEY`. It must honour `If-None-Match: *` and `If-Match` (pods refuse to start otherwise) |
 | `--s3-bucket B` | `temupuffer` | created on startup if missing |
@@ -94,7 +94,6 @@ deploy/
   components/console-ingress/ host-less Ingress to the console
   overlays/k3s/               base + both components, namespace "temupuffer" (what k3s.sh builds on)
   overlays/agathla/           my homelab: external SILO, Forgejo images, two hostnames
-  overlays/aks/               AKS in my Azure platform: Bicep for blob storage + workload identity, see its README
   .generated/                 written by k3s.sh (gitignored)
 ```
 

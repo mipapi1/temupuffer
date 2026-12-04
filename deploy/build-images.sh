@@ -9,11 +9,11 @@
 #       one architecture, loaded into the local Docker as temupuffer/temupuffer-*:$TAG
 #       (deploy/k3s.sh then imports them into the cluster)
 #
-# TAG defaults to 0.1.11.
+# TAG defaults to 0.1.12 (the current version; temupuffer-byoc-kit's Chart.yaml appVersion).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-TAG=${TAG:-0.1.11}
+TAG=${TAG:-0.1.12}
 mode=${1:-}
 
 case "$mode" in

@@ -22,7 +22,7 @@ cd "$(dirname "$0")/.."
 
 cmd=${1:-help}; shift || true
 NS=${NS:-temupuffer}
-TAG=0.1.7
+TAG=0.1.12
 REGISTRY=""
 IMPORT=auto
 HOST=""
