@@ -2,8 +2,10 @@
 # Phase 2, run on the jump host from the kit's root. Each step acts as the identity it needs.
 #
 #   azure/cluster/byoc-provision.sh cluster            deployer:  build AKS (azure/cluster/main.bicep)
-#   azure/cluster/byoc-provision.sh install <version>  installer: policies + first helm install (window open:
-#                                                      the bootstrap opened it)
+#   azure/cluster/byoc-provision.sh install <version>  installer: policies + first helm install + core (window
+#                                                      open: the bootstrap opened it)
+#   azure/cluster/byoc-provision.sh core               installer: cluster-core only: TemuOperation CRD, approval
+#                                                      policy, agent (window open)
 #   azure/cluster/byoc-provision.sh check              ops, upgrader: show what each one can and can't do
 #   azure/cluster/byoc-provision.sh upgrade <version>  upgrader:  helm upgrade (window closed)
 set -euo pipefail
@@ -11,6 +13,33 @@ cd "$(dirname "$0")/../.."
 # shellcheck disable=SC1091
 source /etc/temupuffer-byoc.env
 chart="oci://$REGISTRY_NAME.azurecr.io/charts/temupuffer"
+
+# cluster-core: the TemuOperation CRD, who may approve, and the agent. Needs cluster-admin (a CRD
+# and an admission policy are cluster-wide), so only the installer, with the window open.
+# The approver is me: sign in as myself (a device code the first time) and ask Kubernetes for my
+# username, the exact string the approval policy and RoleBinding compare against.
+get_approver() {
+  source scripts/act-as.sh me >/dev/null
+  APPROVER_USERNAME=$(kubectl auth whoami -o jsonpath='{.status.userInfo.username}')
+  echo "Approver: $APPROVER_USERNAME"
+}
+apply_core() {
+  for f in azure/cluster-core/manifests/*.yaml; do
+    sed -e "s|__OPS_PRINCIPAL_ID__|$OPS_PRINCIPAL_ID|g" \
+        -e "s|__UPGRADER_PRINCIPAL_ID__|$UPGRADER_PRINCIPAL_ID|g" \
+        -e "s|__APPROVER__|$APPROVER_USERNAME|g" \
+        -e "s|__REGISTRY__|$REGISTRY_NAME|g" "$f" | kubectl apply -f -
+  done
+  kubectl -n temupuffer-system rollout status deployment/temupuffer-agent --timeout=180s
+  # "Starting workers" is logged only after the agent has read from the API server: proof that its
+  # network policy lets it through.
+  for _ in $(seq 1 30); do
+    kubectl -n temupuffer-system logs deployment/temupuffer-agent | grep -q "Starting workers" && { echo "Agent connected."; return; }
+    sleep 2
+  done
+  echo "The agent hasn't reached the API server: kubectl -n temupuffer-system logs deployment/temupuffer-agent"
+  return 1
+}
 
 helm_login() {
   local token
@@ -30,6 +59,7 @@ case "${1:-}" in
 
   install)
     version=${2:?usage: byoc-provision.sh install <chart-version>}
+    get_approver
     source scripts/act-as.sh installer
     # 1. In-cluster objects that need cluster-admin: namespace, the ops and upgrader roles,
     #    the image provenance policy, network policies.
@@ -48,10 +78,20 @@ case "${1:-}" in
       --set "console.sourceRanges={$ADMIN_IP/32}"
     kubectl -n temupuffer rollout status statefulset/temupuffer-query --timeout=600s
     kubectl -n temupuffer logs temupuffer-query-0 | grep -i selftest || true
+    # 3. cluster-core.
+    apply_core
     ip=$(kubectl -n temupuffer get svc temupuffer-console -o jsonpath='{.status.loadBalancer.ingress[0].ip}')
     echo
     echo "Installed. Console: http://$ip   API: http://$ip/api"
     echo "Next: scripts/sanity.sh on your Mac, then install_window_close."
+    ;;
+
+  core)
+    get_approver
+    source scripts/act-as.sh installer
+    apply_core
+    echo
+    echo "cluster-core applied. Next: install_window_close."
     ;;
 
   check)
@@ -69,6 +109,8 @@ case "${1:-}" in
       try patch statefulsets -n temupuffer
       try update validatingadmissionpolicies
       try create clusterrolebindings
+      try create temuoperations -n temupuffer
+      try patch temuoperations -n temupuffer
     done
     ;;
 
@@ -85,7 +127,7 @@ case "${1:-}" in
     ;;
 
   *)
-    sed -n '2,8p' "$0"
+    sed -n '2,10p' "$0"
     exit 1
     ;;
 esac

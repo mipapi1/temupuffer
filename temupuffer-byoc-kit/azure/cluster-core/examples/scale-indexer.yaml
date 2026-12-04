@@ -1,0 +1,13 @@
+# Scale the indexer to 0 (pause indexing: writes still land in the WAL, the unindexed tail grows)
+# and later back to 1 with another operation. The next helm upgrade resets the count to the
+# chart's value; see the cluster-core README.
+apiVersion: temupuffer.dev/v1alpha1
+kind: TemuOperation
+metadata:
+  generateName: op-
+  namespace: temupuffer
+spec:
+  operation: Scale
+  target: indexer
+  replicas: 0
+  reason: Pause indexing to show the unindexed tail growing

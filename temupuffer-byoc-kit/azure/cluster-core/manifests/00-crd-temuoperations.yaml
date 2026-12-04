@@ -1,0 +1,110 @@
+# TemuOperation: one change to the running cluster, proposed, approved, then carried out by the
+# in-cluster agent. Modelled on turbopuffer's TurbopufferOperation
+# (https://turbopuffer.com/docs/byoc/operations): `kubectl get temuoperations -n temupuffer` lists
+# every operation, with the same columns (NAME APPROVED STATE AGE DETAILS), and you approve one with
+#
+#   kubectl patch temuoperation -n temupuffer <name> --type=merge -p '{"spec":{"approved":true}}'
+#
+# turbopuffer doesn't publish its CRD's schema; the fields below are mine.
+#
+# Lifecycle (status.state, written only by the agent):
+#
+#   (created) -> REQUIRES_APPROVAL --approved--> RUNNING --rollout done--> SUCCESS
+#                                                   \--error or timeout--> FAILED
+#
+# The rules below run in the API server (CEL), before anything is stored:
+#   - Scale needs replicas, Upgrade needs a digest-pinned image.
+#   - Once approved, the spec is frozen: nobody can approve one thing and then swap in another.
+# Who may approve is a different question (it depends on the user, not the object), so it lives
+# in an admission policy: 10-approval-policy.yaml.
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: temuoperations.temupuffer.dev
+spec:
+  group: temupuffer.dev
+  scope: Namespaced
+  names:
+    kind: TemuOperation
+    listKind: TemuOperationList
+    plural: temuoperations
+    singular: temuoperation
+    shortNames: [temuop]
+  versions:
+    - name: v1alpha1
+      served: true
+      storage: true
+      # status is a subresource: writing it is a separate permission (temuoperations/status), so
+      # the agent can report progress without being able to change what was approved.
+      subresources:
+        status: {}
+      additionalPrinterColumns:
+        - {name: Approved, type: boolean, jsonPath: .spec.approved}
+        - {name: State, type: string, jsonPath: .status.state}
+        - {name: Age, type: date, jsonPath: .metadata.creationTimestamp}
+        - {name: Details, type: string, jsonPath: .status.details}
+      schema:
+        openAPIV3Schema:
+          type: object
+          required: [spec]
+          properties:
+            spec:
+              type: object
+              required: [operation, target]
+              properties:
+                operation:
+                  description: What to do. A short, hardcoded list, like turbopuffer's agent.
+                  type: string
+                  enum: [Restart, Scale, Upgrade]
+                target:
+                  description: Which workload of the temupuffer chart.
+                  type: string
+                  enum: [query, indexer, console]
+                replicas:
+                  description: Scale only. The new replica count.
+                  type: integer
+                  format: int32
+                  minimum: 0
+                  maximum: 4
+                image:
+                  description: Upgrade only. A digest-pinned image, e.g. <acr>.azurecr.io/temupuffer-db@sha256:...
+                  type: string
+                  maxLength: 256
+                reason:
+                  description: Why, in a sentence. Shown to the approver.
+                  type: string
+                  maxLength: 256
+                approved:
+                  description: Set to true by the approver. The agent does nothing until then.
+                  type: boolean
+                  default: false
+              x-kubernetes-validations:
+                - rule: self.operation != 'Scale' || has(self.replicas)
+                  message: Scale needs spec.replicas
+                - rule: self.operation != 'Upgrade' || (has(self.image) && self.image.contains('@sha256:'))
+                  message: Upgrade needs spec.image pinned by digest (@sha256:...)
+                - rule: self.operation == 'Scale' || !has(self.replicas)
+                  message: spec.replicas is only for Scale
+                - rule: self.operation == 'Upgrade' || !has(self.image)
+                  message: spec.image is only for Upgrade
+                # A transition rule: oldSelf is the stored spec. Only checked on updates.
+                - rule: '!oldSelf.approved || self == oldSelf'
+                  message: the spec can't change once approved; create a new operation instead
+            status:
+              type: object
+              properties:
+                state:
+                  type: string
+                  enum: [REQUIRES_APPROVAL, RUNNING, SUCCESS, FAILED]
+                details:
+                  description: One line for kubectl get, e.g. "Restart temupuffer-query".
+                  type: string
+                message:
+                  description: What happened last, or why it failed.
+                  type: string
+                startedAt:
+                  type: string
+                  format: date-time
+                finishedAt:
+                  type: string
+                  format: date-time

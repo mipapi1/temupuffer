@@ -1,0 +1,108 @@
+# Who can do what with TemuOperations, and what the agent can touch.
+#
+#   identity   temuoperations                         workloads in temupuffer
+#   ---------  -------------------------------------  ------------------------------------------
+#   agent      read; write status only                get + patch the chart's 3 workloads, by name
+#   ops        read, create, delete (propose/withdraw) (its own role, 10-rbac-ops.yaml)
+#   upgrader   read                                   (its own role, 20-rbac-upgrader.yaml)
+#   me         read, patch (approve; the policy in 10-approval-policy.yaml checks it's me)
+#
+# The agent gets no `update` on temuoperations itself, so it can't approve its own work, and no
+# rights outside the namespace. resourceNames pins its writes to exactly the chart's workloads.
+# (Its ServiceAccount is in 30-agent.yaml, after the namespace it lives in.)
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: temupuffer-agent
+  namespace: temupuffer
+rules:
+  - apiGroups: [temupuffer.dev]
+    resources: [temuoperations]
+    verbs: [get, list, watch]
+  - apiGroups: [temupuffer.dev]
+    resources: [temuoperations/status]
+    verbs: [get, update, patch]
+  # get/patch by name only. list/watch can't be limited by resourceNames, and the agent
+  # doesn't need them: it reads the one workload an operation names.
+  - apiGroups: [apps]
+    resources: [statefulsets]
+    resourceNames: [temupuffer-query]
+    verbs: [get, patch]
+  - apiGroups: [apps]
+    resources: [deployments]
+    resourceNames: [temupuffer-indexer, temupuffer-console]
+    verbs: [get, patch]
+  # Events on the operation ("Approved", "Rolled out"), seen in kubectl describe.
+  - apiGroups: ["", events.k8s.io]
+    resources: [events]
+    verbs: [create, patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: temupuffer-agent
+  namespace: temupuffer
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: temupuffer-agent}
+subjects:
+  - {kind: ServiceAccount, name: temupuffer-agent, namespace: temupuffer-system}
+---
+# ops proposes. No update or patch: it can't edit an operation after creating it, and the
+# approval policy stops it creating one already approved.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: temuoperation-proposer
+  namespace: temupuffer
+rules:
+  - apiGroups: [temupuffer.dev]
+    resources: [temuoperations]
+    verbs: [get, list, watch, create, delete]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: temuoperation-proposer
+  namespace: temupuffer
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: temuoperation-proposer}
+subjects:
+  - {apiGroup: rbac.authorization.k8s.io, kind: User, name: __OPS_PRINCIPAL_ID__}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: temuoperation-reader
+  namespace: temupuffer
+rules:
+  - apiGroups: [temupuffer.dev]
+    resources: [temuoperations]
+    verbs: [get, list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: temuoperation-reader
+  namespace: temupuffer
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: temuoperation-reader}
+subjects:
+  - {apiGroup: rbac.authorization.k8s.io, kind: User, name: __UPGRADER_PRINCIPAL_ID__}
+---
+# The approver: me. patch to set spec.approved; the CRD's rule freezes everything else after that.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: temuoperation-approver
+  namespace: temupuffer
+rules:
+  - apiGroups: [temupuffer.dev]
+    resources: [temuoperations]
+    verbs: [get, list, watch, patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: temuoperation-approver
+  namespace: temupuffer
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: temuoperation-approver}
+subjects:
+  # Quoted: an Entra guest's username can contain '#' (e.g. live.com#me@example.com).
+  - {apiGroup: rbac.authorization.k8s.io, kind: User, name: "__APPROVER__"}

@@ -1,0 +1,42 @@
+# Who may approve a TemuOperation. RBAC can't say this: it grants verbs on whole objects, not
+# "may change this field from false to true". So RBAC lets ops create operations (propose), and
+# this policy denies any create or update that makes spec.approved true unless it comes from the
+# approver: me.
+#
+#   ops (the "vendor", from the jump host)   create with approved: false       allowed
+#   ops                                      create with approved: true        denied here
+#   agent                                    write status                      allowed (status only)
+#   me                                       patch approved: false -> true     allowed
+#
+# __APPROVER__ is my Kubernetes username, as `kubectl auth whoami` prints it when I'm signed in
+# as myself (byoc-provision.sh reads and fills it in; for a personal account it's my object ID).
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: temuoperation-approval
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [temupuffer.dev]
+        apiVersions: ['*']
+        operations: [CREATE, UPDATE]
+        resources: [temuoperations]   # the main resource only: status updates don't match
+  matchConditions:
+    # Only requests that turn approval on. oldObject is null on CREATE.
+    - name: turns-approval-on
+      expression: >-
+        has(object.spec.approved) && object.spec.approved &&
+        (oldObject == null || !has(oldObject.spec.approved) || !oldObject.spec.approved)
+  validations:
+    - expression: request.userInfo.username == '__APPROVER__'
+      messageExpression: >-
+        'only the approver can approve an operation; ' + request.userInfo.username + ' can propose one'
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: temuoperation-approval
+spec:
+  policyName: temuoperation-approval
+  validationActions: [Deny, Audit]

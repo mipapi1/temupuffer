@@ -1,0 +1,14 @@
+# Point the query pods at another db image, by digest (turbopuffer: "Upgrade tpuf: updates the
+# image digest ... triggering a rollout"). The image must be in my registry: the CRD wants
+# @sha256:, the agent wants the registry, and the provenance policy checks both again at the pod.
+# Get a digest: az acr repository show -n <acr> --image temupuffer-db:<tag> --query digest -o tsv
+apiVersion: temupuffer.dev/v1alpha1
+kind: TemuOperation
+metadata:
+  generateName: op-
+  namespace: temupuffer
+spec:
+  operation: Upgrade
+  target: query
+  image: <acr>.azurecr.io/temupuffer-db@sha256:<digest>
+  reason: Roll out the new db build

@@ -25,6 +25,7 @@ write_files:
       OPS_PRINCIPAL_ID={10}
       UPGRADER_PRINCIPAL_ID={11}
       ADMIN_IP={12}
+      TENANT_ID={13}
 runcmd:
   - curl -sL https://aka.ms/InstallAzureCLIDeb | bash
   - command -v az || (sleep 60 && curl -sL https://aka.ms/InstallAzureCLIDeb | bash)   # one retry

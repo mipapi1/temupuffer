@@ -25,107 +25,158 @@ temupuffer-byoc-kit
 │   │   ├── bootstrap.example.bicepparam copy to bootstrap.bicepparam (gitignored): my IP, SSH key
 │   │   ├── jumphost-cloud-init.yaml     the jump host's tools + names and client IDs
 │   │   └── modules/rg-role-assignment.bicep  a role on the resource group (Dept of State pattern)
-│   └── cluster                          phase 2, applied from the jump host
-│       ├── main.bicep                   AKS (deployer)
-│       ├── byoc-provision.sh            cluster | install | check | upgrade
-│       ├── policies                     applied by the installer during the window
-│       │   ├── 00-namespace.yaml        Pod Security "restricted"
-│       │   ├── 10-rbac-ops.yaml         byoc-jumphost-ops: read (no secrets), logs, delete pods, restart
-│       │   ├── 20-rbac-upgrader.yaml    byoc-helm-upgrader: the chart's kinds in temupuffer
-│       │   ├── 30-image-provenance.yaml only my registry's images run as the data identity
-│       │   └── 40-network-policies.yaml default deny + what temupuffer needs
-│       └── values.secret.yaml           (generated, gitignored)
+│   ├── cluster                          phase 2, applied from the jump host
+│   │   ├── main.bicep                   AKS (deployer)
+│   │   ├── byoc-provision.sh            cluster | install | core | check | upgrade
+│   │   ├── policies                     applied by the installer during the window
+│   │   │   ├── 00-namespace.yaml        Pod Security "restricted"
+│   │   │   ├── 10-rbac-ops.yaml         byoc-jumphost-ops: read (no secrets), logs, delete pods, restart
+│   │   │   ├── 20-rbac-upgrader.yaml    byoc-helm-upgrader: the chart's kinds in temupuffer
+│   │   │   ├── 30-image-provenance.yaml only my registry's images run as the data identity
+│   │   │   └── 40-network-policies.yaml default deny + what temupuffer needs
+│   │   └── values.secret.yaml           (generated, gitignored)
+│   └── cluster-core                     TemuOperation CRD + in-cluster agent (Go): vendor proposes,
+│       ├── manifests                    I approve, the agent runs it. See its README
+│       ├── agent
+│       └── examples
 ├── chart/temupuffer                     the Helm chart, pushed to oci://<acr>.azurecr.io/charts/temupuffer
 └── scripts
     ├── generate-secrets.py              API key printed once; only its hash is written down
     ├── apikey.py                        hash a key, to check it against values.secret.yaml
-    ├── publish.sh                       "vendor" step: build + push images and chart (my Mac)
-    ├── act-as.sh                        on the jump host: become deployer / installer / ops / upgrader
+    ├── publish.sh                       "vendor" step: build + push images, agent and chart (my Mac)
+    ├── admin.sh                         run one of the bootstrap's admin commands (my Mac)
+    ├── jumphost.sh                      copy the kit to the jump host, or sign in (my Mac)
+    ├── act-as.sh                        on the jump host: become deployer / installer / ops / upgrader / me
+    ├── op.sh                            on the jump host: propose, approve and list TemuOperations
     └── sanity.sh                        write, query and delete against the running cluster
 ```
 
-## Runlist
+## Deploy, step by step
 
-Run from the repository root on my Mac unless it says "jump host". `RG=rg-temupuffer`.
+Every command is complete: copy and paste it. Run it **on my Mac, from the repository root**, unless
+the step says **jump host** (then from `~/temupuffer-byoc-kit` there).
 
-| # | Step | Who | turbopuffer equivalent |
-|---|---|---|---|
-| 0 | Prerequisites: `az` (Bicep), Docker, Helm, Python 3 | me | Fresh subscription |
-| 1 | `python3 temupuffer-byoc-kit/scripts/generate-secrets.py` → save the API key it prints in a password manager: it's shown once and stored nowhere | me | Same |
-| 2 | Apply the bootstrap (below). It also creates ACR if missing and opens the install window. Save the outputs | me | `terraform apply` of `bootstrap` |
-| 3 | `temupuffer-byoc-kit/scripts/publish.sh crtemupufferwus2` → images + chart in ACR | me as "vendor" | turbopuffer publishes `tpuf` |
-| 4 | Copy the kit to the jump host and sign in with Entra (below) | me | Teleport |
-| 5 | Jump host: `azure/cluster/byoc-provision.sh cluster` | deployer | Jump host builds the cluster |
-| 6 | Output `workload_identity_bind` | me | Not documented |
-| 7 | Jump host: `azure/cluster/byoc-provision.sh install <chart version>` (`Chart.yaml`, now 0.1.1) | installer | First Helm install |
-| 8 | `TEMUPUFFER_URL=http://<ip>/api TEMUPUFFER_API_KEY=<key> temupuffer-byoc-kit/scripts/sanity.sh` | me | Same |
-| 9 | Output `install_window_close` | me | Same |
-| 10 | Jump host: `azure/cluster/byoc-provision.sh check` (what ops and upgrader can and can't do) | ops, upgrader | Day 2 |
+**Once, before the first deploy:** install `az`, Docker Desktop, Helm and Python 3, then run
+`az login` and `az extension add -n ssh`. Start Docker Desktop.
 
-**Step 2, the bootstrap:**
+1. **Make the API key.** Save the key it prints in a password manager: it's shown once.
+   ```bash
+   python3 temupuffer-byoc-kit/scripts/generate-secrets.py
+   ```
+2. **Fill in the settings.** Copy the example, then replace every `<placeholder>` in the copy (my IP, SSH key).
+   ```bash
+   cp temupuffer-byoc-kit/azure/bootstrap/bootstrap.example.bicepparam temupuffer-byoc-kit/azure/bootstrap/bootstrap.bicepparam
+   ```
+3. **Bootstrap** (network, storage, registry, jump host, identities). It also opens the install window.
+   ```bash
+   az group create -n rg-temupuffer -l westus2
+   az deployment group create -g rg-temupuffer -n temupuffer-bootstrap -p temupuffer-byoc-kit/azure/bootstrap/bootstrap.bicepparam
+   ```
+4. **Publish** the images, the agent and the chart to the registry (as the "vendor").
+   ```bash
+   temupuffer-byoc-kit/scripts/publish.sh crtemupufferwus2
+   ```
+5. **Go to the jump host.** Give it about 5 minutes after step 3 to install its tools.
+   ```bash
+   temupuffer-byoc-kit/scripts/jumphost.sh copy
+   temupuffer-byoc-kit/scripts/jumphost.sh ssh
+   cd temupuffer-byoc-kit                  # now on the jump host
+   ```
+6. **Jump host: build the cluster** (as the deployer, about 10 minutes).
+   ```bash
+   azure/cluster/byoc-provision.sh cluster
+   ```
+7. **Mac: let the data identity trust the new cluster.**
+   ```bash
+   temupuffer-byoc-kit/scripts/admin.sh workload_identity_bind
+   ```
+8. **Jump host: install** temupuffer, the policies and cluster-core (as the installer). The version is
+   `version:` in `chart/temupuffer/Chart.yaml`. The first time, it shows a code: open the link on the
+   Mac, enter the code and sign in with my own account (that's me, the approver).
+   ```bash
+   azure/cluster/byoc-provision.sh install 0.1.1
+   ```
+   It ends with the console's address: `Console: http://<ip>`.
+9. **Mac: check it works**, with that IP and the key from step 1.
+   ```bash
+   TEMUPUFFER_URL=http://<ip>/api TEMUPUFFER_API_KEY=<key> temupuffer-byoc-kit/scripts/sanity.sh
+   ```
+10. **Mac: close the install window.** Azure takes a few minutes to apply it.
+    ```bash
+    temupuffer-byoc-kit/scripts/admin.sh install_window_close
+    ```
+11. **Jump host, 10 minutes later: check** what ops and the upgrader can and can't do.
+    ```bash
+    azure/cluster/byoc-provision.sh check
+    ```
+12. **Jump host: run an operation.** Ops proposes, I approve, the agent does it.
+    ```bash
+    scripts/op.sh restart query             # prints the operation's name, e.g. op-7xq2k
+    scripts/op.sh approve op-7xq2k          # waits, then prints SUCCESS or FAILED
+    scripts/op.sh list
+    ```
+
+## After it's running
+
+**Operations** (jump host). `<target>` is `query`, `indexer` or `console`. Every one needs `approve`.
+
+| Command | What it does |
+|---|---|
+| `scripts/op.sh restart <target>` | Roll the pods |
+| `scripts/op.sh scale <target> <n>` | Set the replica count (`scale indexer 0` pauses indexing) |
+| `scripts/op.sh upgrade <target> <image>` | Run another image, `<acr>.azurecr.io/<name>@sha256:...` |
+| `scripts/op.sh approve <name>` | Approve, then wait for the result |
+| `scripts/op.sh list` / `show <name>` | All operations / one, with its events |
+
+**Admin commands** (Mac): `temupuffer-byoc-kit/scripts/admin.sh` with no argument lists them:
+`install_window_open`, `install_window_close`, `upgrader_revoke`, `upgrader_restore`,
+`workload_identity_bind`. Each prints the command it runs.
+
+**Upgrade the chart** (jump host, as the upgrader): `azure/cluster/byoc-provision.sh upgrade <version>`.
+
+**New API key:** `python3 temupuffer-byoc-kit/scripts/generate-secrets.py --force` (save the new key),
+`temupuffer-byoc-kit/scripts/jumphost.sh copy`, then on the jump host
+`azure/cluster/byoc-provision.sh upgrade <version>`.
+
+**New agent build:** `temupuffer-byoc-kit/scripts/publish.sh crtemupufferwus2 agent`,
+`admin.sh install_window_open`, `jumphost.sh copy`, then on the jump host
+`azure/cluster/byoc-provision.sh core`, then `admin.sh install_window_close`.
+
+## Pause and teardown
 
 ```bash
-cp temupuffer-byoc-kit/azure/bootstrap/bootstrap.example.bicepparam temupuffer-byoc-kit/azure/bootstrap/bootstrap.bicepparam
-# fill in the <placeholders>, then:
-az group create -n rg-temupuffer -l westus2       # only if it doesn't exist
-az deployment group create -g rg-temupuffer -n temupuffer-bootstrap \
-  -p temupuffer-byoc-kit/azure/bootstrap/bootstrap.bicepparam
-
-out() { az deployment group show -g rg-temupuffer -n temupuffer-bootstrap --query "properties.outputs.$1.value" -o tsv; }
-out install_window_close     # every admin command is an output: jumphost_ssh, workload_identity_bind,
-                             # install_window_open/close, upgrader_revoke/restore, jumpHostIp
-```
-
-**Regions:** the trial subscription had no capacity (`SkuNotAvailable`) for any size tried in East US
-or East US 2, so `bootstrap.bicepparam` sets `location = 'westus2'` (cluster, data, registry) and
-`jumpHostLocation = 'northcentralus'` (4 vCPU per region: the cluster uses all of West US 2's). Check
-a size before deploying with `az deployment group validate` (same arguments as `create`): it reports
-`SkuNotAvailable` without creating anything.
-
-**Step 4, the jump host:** cloud-init installs `az`, `kubectl`, `kubelogin` and `helm` in a few
-minutes after the VM starts (`cloud-init status --wait` says `done`). The NSG lets SSH in from my IP
-only (`adminIp`), and I sign in with my Entra user, so every session is in Entra's sign-in logs.
-
-```bash
-az extension add -n ssh                                     # once
-$(out jumphost_scp_config)        # Entra SSH certificate (valid ~1 hour) + ~/.ssh/temupuffer-jump
-grep "^Host" ~/.ssh/temupuffer-jump                         # the host name for scp
-scp -F ~/.ssh/temupuffer-jump -r temupuffer-byoc-kit rg-temupuffer-vm-temupuffer-jump:
-$(out jumphost_ssh)                                         # az ssh vm: then cd temupuffer-byoc-kit
-```
-
-Mind the `:` at the end of the `scp` line: without it, `scp` copies to a local folder with that name.
-If `scp` says "permission denied", the certificate expired: rerun `$(out jumphost_scp_config)`.
-
-The `azureuser` SSH key is break-glass. Once Entra sign-in works, turn it off so Entra is the only
-way in: `sudo truncate -s 0 /home/azureuser/.ssh/authorized_keys`. To put it back without signing in:
-`az vm user update -g rg-temupuffer -n vm-temupuffer-jump -u azureuser --ssh-key-value "$(cat ~/.ssh/id_ed25519.pub)"`.
-
-Optional, Azure Bastion instead of an SSH port (`deployBastion = true`): no inbound port open,
-sessions in `BastionAuditLogs`, about $7 a day while it exists (it can't be stopped). Then copy
-through a tunnel (`$(out jumphost_tunnel)` in one terminal, `scp -F ~/.ssh/temupuffer-jump -r
-temupuffer-byoc-kit 127.0.0.1:` in another) and remove it with `$(out bastion_delete)`.
-
-**Day 2: upgrade or rotate the API key.** `byoc-provision.sh upgrade <version>` runs as the upgrader.
-It takes the new chart's defaults (`--reset-then-reuse-values`) and the current `values.secret.yaml`,
-and the pods restart by themselves when the key hash or config changes (a checksum annotation). To
-rotate the key: `generate-secrets.py --force` (save the new key), copy `values.secret.yaml` to the
-jump host, `byoc-provision.sh upgrade <version>`.
-
-**Teardown**
-
-```bash
-# Pause (keeps everything; the disks, storage and registry still bill a little):
+# Pause: keeps everything (disks, storage and registry still bill a little)
 az aks stop -g rg-temupuffer -n aks-temupuffer
 az vm deallocate -g rg-temupuffer -n vm-temupuffer-jump
-# Back: az vm start ..., az aks start ... (the console's IP can change)
 
-# Everything gone, data and images included (irreversible):
+# Resume (the console's IP can change)
+az vm start -g rg-temupuffer -n vm-temupuffer-jump
+az aks start -g rg-temupuffer -n aks-temupuffer
+
+# Delete everything, data and images included (can't be undone)
 az group delete -n rg-temupuffer --yes
 ```
 
-From "everything gone", the runlist from step 1. If you re-apply the bootstrap with the window
-closed, pass `-p installWindowOpen=false`.
+After deleting, start again from step 1.
+
+## Notes
+
+**Regions.** The trial subscription had no capacity (`SkuNotAvailable`) in East US or East US 2, so
+the settings use `westus2` for the cluster, data and registry, and `northcentralus` for the jump host
+(4 vCPU per region, and the cluster uses all of West US 2's). To check a size without creating
+anything, run step 3 with `validate` instead of `create`.
+
+**Jump host.** SSH is open only to my IP (`adminIp`), and I sign in with my Entra user, so every
+session is in Entra's sign-in logs. If `jumphost.sh` hangs, my IP changed: update `adminIp` and
+rerun step 3. The `azureuser` SSH key is break-glass; once Entra sign-in works, turn it off with
+`sudo truncate -s 0 /home/azureuser/.ssh/authorized_keys`.
+
+**Bastion** (optional, `deployBastion = true`): no open SSH port and sessions in `BastionAuditLogs`,
+for about $7 a day. `jumphost.sh` doesn't support it; see the `jumphost_tunnel` and `bastion_delete`
+outputs.
+
+**Re-applying the bootstrap** after closing the window opens it again, unless you add
+`-p installWindowOpen=false` to step 3.
 
 ## Identities
 
@@ -169,4 +220,5 @@ Blob Data Contributor* on the `temupuffer` container, reachable only from Servic
 | Rolling upgrades with spare capacity | Workload pool `maxSurge 0`, `maxUnavailable 1`: a short outage. System pool must have `maxUnavailable 0` (AKS rule), so its surge node needs 2 free vCPU: scale `workload` to 0 before upgrading it | No quota for a surge node |
 | `cosign.pub` in the kit, signed images | Digest pinning + registry check in the admission policy, no signatures | Kept simple; a CEL policy can't verify signatures (that needs Ratify or similar) |
 | TLS ingress | Load balancer, plain HTTP, open to my IP only | Lab only |
-| Control plane agent, `TurbopufferOperation` CRD, Datadog | Not yet. Audit logs go to Log Analytics | Next: a `TemuOperation` CRD and a small controller in `azure/cluster-core` |
+| Control plane agent + `TurbopufferOperation` CRD | `TemuOperation` CRD + agent in `azure/cluster-core`: Restart, Scale, Upgrade; every operation needs my approval | No vendor component: ops proposes from the jump host. Fewer operations; no "partially managed" mode |
+| Datadog | Audit logs go to Log Analytics | Lab only |

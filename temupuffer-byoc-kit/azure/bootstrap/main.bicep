@@ -403,7 +403,8 @@ module jumpHost 'br/public:avm/res/compute/virtual-machine:0.23.0' = {
       upgrader.properties.clientId,
       ops.properties.principalId,
       upgrader.properties.principalId,
-      adminIp
+      adminIp,
+      tenant().tenantId
     )
   }
 }

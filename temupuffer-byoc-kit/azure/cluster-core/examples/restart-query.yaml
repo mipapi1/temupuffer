@@ -1,0 +1,13 @@
+# Proposed by ops (the "vendor"), from the jump host:
+#   source scripts/act-as.sh ops
+#   kubectl create -f azure/cluster-core/examples/restart-query.yaml
+# generateName: each create gets a new name (op-x7k2q), like turbopuffer's 0a8n5w41jyj8i35v.
+apiVersion: temupuffer.dev/v1alpha1
+kind: TemuOperation
+metadata:
+  generateName: op-
+  namespace: temupuffer
+spec:
+  operation: Restart
+  target: query
+  reason: Roll the query pods (cold cache test)
